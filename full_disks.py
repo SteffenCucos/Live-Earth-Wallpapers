@@ -10,13 +10,21 @@ from utils import download
 
 satellite_data = {
     # (minute,second,MaxZoomLevel)
-    "goes-16": (10, 20, 4),
-    "goes-17": (10, 31, 4),
     "goes-18": (10, 20, 4),
+    "goes-19": (10, 20, 4),
     "himawari": (10, 0, 4),
     "meteosat-9": (15, 0, 3),
     "meteosat-11": (15, 0, 3),
 }
+
+FULL_DISK_PROFILES = {
+    "goes-18": {"native_width": 10848, "native_height": 10848, "resolution_km": 1.0, "max_zoom": 4},
+    "goes-19": {"native_width": 10848, "native_height": 10848, "resolution_km": 1.0, "max_zoom": 4},
+    "himawari": {"native_width": 11008, "native_height": 11008, "resolution_km": 1.0, "max_zoom": 4},
+    "meteosat-9": {"native_width": 3712, "native_height": 3712, "resolution_km": 3.0, "max_zoom": 3},
+    "meteosat-11": {"native_width": 3712, "native_height": 3712, "resolution_km": 3.0, "max_zoom": 3},
+}
+
 
 
 def get_time_code(sat):
@@ -37,13 +45,16 @@ def calc_tile_coordinates(zoomLevel):
     return list(row), list(col)
 
 
-def build_url(args):
-    if (
-        args.source == "meteosat-9" or args.source == "meteorsat-10"
-    ) and args.zoomLevel > 4:
-        sys.exit("Meteosat does not support Zoom Levels greater than 4.")
+def build_url(args, time_code=None):
+    profile = FULL_DISK_PROFILES.get(args.source)
+    if profile and args.zoomLevel > profile["max_zoom"]:
+        sys.exit(f"{args.source} does not support zoom levels greater than {profile['max_zoom']}.")
 
-    time_code, date = get_time_code(args.source)
+    if time_code is None:
+        time_code, date = get_time_code(args.source)
+    else:
+        time_code = int(time_code)
+        date = datetime.datetime.strptime(str(time_code), "%Y%m%d%H%M%S").strftime("%Y/%m/%d")
 
     name = args.colorMode
     if name == None:
@@ -88,19 +99,16 @@ def get_image(args, base_url):
         pool.map(download_func, row_col_pairs)
         print("Stiching images...")
 
-    bg = Image.new("RGB", (0, 0))
-
-    # stich the images together based n the position in the grid.
+    # Allocate the final mosaic once. Rebuilding and copying the full canvas for
+    # every tile makes stitching prohibitively expensive at the highest zoom.
+    first_tile = img_map["0:0"]
+    tile_width, tile_height = first_tile.size
+    bg = Image.new("RGB", (tile_width * len(col), tile_height * len(row)))
     for r in row:
         for c in col:
             img = img_map[str(r) + ":" + str(c)]
-            new_bg = Image.new(
-                "RGB", (img.width * (max(col) + 1), img.height * (max(row) + 1))
-            )
-            new_bg.paste(bg, (0, 0))
-            new_bg.paste(img, (img.width * (c), (r) * img.height))
-
-            bg = new_bg
+            bg.paste(img, (c * tile_width, r * tile_height))
+    img_map.clear()
 
     end = time.time()
     print("Downloads took: ", end - start)

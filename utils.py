@@ -8,13 +8,20 @@ from PIL import Image
 
 # downloads a image from aurl and return a pil Image
 def download(url):
+    """Download and fully decode an image before releasing the HTTP response."""
     for i in range(3):
         try:
-            with requests.get(url) as response:
-                return Image.open(BytesIO(response.content))
-        except Exception as e:
-            print(f"{i}/3 Could not download Image '{url}'...")
-            time.sleep(1)
+            with requests.get(url, timeout=(15, 120)) as response:
+                response.raise_for_status()
+                # Image.open is lazy; load while the response bytes are still available
+                # so truncated PNGs are retried here instead of failing during compositing.
+                with Image.open(BytesIO(response.content)) as source:
+                    source.load()
+                    return source.copy()
+        except Exception as error:
+            print(f"{i + 1}/3 Could not download Image '{url}': {error}")
+            if i < 2:
+                time.sleep(2 ** i)
 
 
 def set_background(p, filename):

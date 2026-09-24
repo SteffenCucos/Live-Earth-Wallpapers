@@ -1,5 +1,7 @@
 import datetime
 import math
+from pathlib import Path
+import tempfile
 
 import cv2
 import numpy as np
@@ -33,41 +35,150 @@ def point_lat_long(Lat, Lng, distance, bearing):
     return round(lat * 180 / math.pi, 4), round(lng * 180 / math.pi, 4)
 
 
-def calc_coord_dimension(args):
-    zoom_level = args.zoomLevel
-    max_zoom = 1000  # km for the width
-    variable_zooom = 850  # the maximum kilometeres we can zoom in from the "maxZoom"
-    # maxZoom - variableZoom determines the min zoom level
-
-    width_in_km = max_zoom - (((zoom_level / 4)) * variable_zooom)
-    if args.width is not None and args.height is not None:
-        height_in_km = int(width_in_km / (args.width / args.height))
-    else:  # default for args.width and args.heigth is 1920 and 1080
-        height_in_km = int(width_in_km / (16 / 9))
-
-    return width_in_km, height_in_km
+SENTINEL3_METERS_PER_PIXEL = 300
+SENTINEL3_TILE_PIXELS = 3000
+DEFAULT_WIDTH = 1920
+DEFAULT_HEIGHT = 1080
 
 
 def calc_img_dimensions(args):
-    pixel_width = 1920
+    """Return the WMS pixel dimensions for a centered request."""
     if args.width is not None and args.height is not None:
-        pixel_height = pixel_width / (args.width / args.height)
-    else:
-        pixel_height = pixel_width / (16 / 9)
-
-    return int(pixel_width), int(pixel_height)
+        return int(args.width), int(args.height)
+    return DEFAULT_WIDTH, DEFAULT_HEIGHT
 
 
-def combine_url(args, satellite, time):
+def calc_coord_dimension(args):
+    """Return the centered footprint distances from the centre to each edge."""
+    width_px, height_px = calc_img_dimensions(args)
+    pixel_km = SENTINEL3_METERS_PER_PIXEL / 1000
+    return width_px * pixel_km / 2, height_px * pixel_km / 2
+
+
+def bbox_dimensions(args, requested_bbox=None):
+    """Return native pixel dimensions for an explicit west/south/east/north box."""
+    bbox = requested_bbox if requested_bbox is not None else args.bbox
+    west, south, east, north = bbox
+    center_lat = (south + north) / 2
+    width_km = (east - west) * 111.32 * math.cos(math.radians(center_lat))
+    height_km = (north - south) * 111.32
+    pixel_km = SENTINEL3_METERS_PER_PIXEL / 1000
+    return max(1, round(width_km / pixel_km)), max(1, round(height_km / pixel_km))
+
+
+def request_geometry(args):
+    """Return the full request bbox and native pixel dimensions."""
+    requested_bbox = getattr(args, "bbox", None)
+    if requested_bbox is not None:
+        preview_size = getattr(args, "preview_dimensions", None)
+        if preview_size is not None:
+            return tuple(requested_bbox), tuple(preview_size)
+        return tuple(requested_bbox), bbox_dimensions(args, requested_bbox)
     width_in_km, height_in_km = calc_coord_dimension(args)
-    width_in_px, height_in_px = calc_img_dimensions(args)
-    if args.latitude == None or args.longitude == None:
+    if args.latitude is None or args.longitude is None:
         raise ValueError(
-            "No coordinates specified! You need to specifiy coordinates by passing the parametera -a and -b."
+            "No coordinates specified! You need to specify coordinates by passing latitude and longitude."
         )
-    bbox = bounding_box(args.latitude, args.longitude, width_in_km, height_in_km)
-    url = f"https://view.eumetsat.int/geoserver/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS={satellite}&STYLES=&tiled=true&TIME={time}&WIDTH={width_in_px}&HEIGHT={height_in_px}&CRS=EPSG:4326&BBOX={bbox}"
-    return url
+    south, west, north, east = map(float, bounding_box(
+        args.latitude, args.longitude, width_in_km, height_in_km
+    ).split(","))
+    return (west, south, east, north), calc_img_dimensions(args)
+
+
+def tile_geometry(args, tile_size=SENTINEL3_TILE_PIXELS):
+    """Yield tile bboxes and pixel sizes covering the complete request."""
+    (west, south, east, north), (width_px, height_px) = request_geometry(args)
+    columns = (width_px + tile_size - 1) // tile_size
+    rows = (height_px + tile_size - 1) // tile_size
+    for row in range(rows):
+        y0 = row * tile_size
+        y1 = min(height_px, y0 + tile_size)
+        # Raster row zero is the northern edge of the WMS image.
+        tile_south = north - (north - south) * y1 / height_px
+        tile_north = north - (north - south) * y0 / height_px
+        for column in range(columns):
+            x0 = column * tile_size
+            x1 = min(width_px, x0 + tile_size)
+            tile_west = west + (east - west) * x0 / width_px
+            tile_east = west + (east - west) * x1 / width_px
+            yield (tile_west, tile_south, tile_east, tile_north), (x0, y0), (x1 - x0, y1 - y0)
+
+
+def combine_url(args, satellite, time, requested_bbox=None, dimensions=None):
+    if requested_bbox is not None:
+        west, south, east, north = requested_bbox
+        width_in_px, height_in_px = dimensions or bbox_dimensions(args, requested_bbox)
+        # WMS 1.3 with EPSG:4326 uses latitude,longitude axis order.
+        bbox = f"{south},{west},{north},{east}"
+    else:
+        requested_bbox, (width_in_px, height_in_px) = request_geometry(args)
+        west, south, east, north = requested_bbox
+        bbox = f"{south},{west},{north},{east}"
+    return f"https://view.eumetsat.int/geoserver/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&FORMAT=image/png&TRANSPARENT=true&LAYERS={satellite}&STYLES=&tiled=true&TIME={time}&WIDTH={width_in_px}&HEIGHT={height_in_px}&CRS=EPSG:4326&BBOX={bbox}"
+
+
+def fetch_tiled(args, satellite, time):
+    """Download one Sentinel-3 date, staging tiles on disk before stitching."""
+    tiles = list(tile_geometry(args))
+    if len(tiles) == 1:
+        url = combine_url(args, satellite, time)
+        print(f"Downloading Image from {time}...\nwith URl:   {url}")
+        image = download(url)
+        if image is None:
+            raise RuntimeError(f"No image returned for {time}")
+        return image
+
+    from multiprocessing.pool import ThreadPool as Pool
+
+    _full_bbox, full_dimensions = request_geometry(args)
+    stitched = Image.new("RGBA", full_dimensions, (0, 0, 0, 0))
+    tile_specs = list(enumerate(tiles))
+
+    save_directory = Path(getattr(args, "directory", None) or ".").expanduser()
+    save_directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix=".sentinel3_tiles_", dir=str(save_directory)
+    ) as temporary:
+        tile_dir = Path(temporary)
+
+        def download_tile(spec):
+            index, tile = spec
+            tile_bbox, position, dimensions = tile
+            url = combine_url(args, satellite, time, tile_bbox, dimensions)
+            print(
+                f"Downloading tile {dimensions[0]}x{dimensions[1]} at {position} "
+                f"from {time}...\nwith URl:   {url}"
+            )
+            image = download(url)
+            if image is None:
+                raise RuntimeError(
+                    f"No image returned for tile at {position} after retries: {url}"
+                )
+            image = image.convert("RGBA")
+            try:
+                if image.size != dimensions:
+                    raise RuntimeError(
+                        f"Unexpected tile size {image.size}; expected {dimensions}"
+                    )
+                tile_path = tile_dir / f"tile_{index:05d}.png"
+                image.save(tile_path, format="PNG")
+            finally:
+                image.close()
+            return position, dimensions, tile_path
+
+        with Pool(min(len(tiles), 4)) as pool:
+            staged_tiles = pool.map(download_tile, tile_specs)
+
+        for (x, y), dimensions, tile_path in staged_tiles:
+            with Image.open(tile_path) as image:
+                image.load()
+                if image.size != dimensions:
+                    raise RuntimeError(
+                        f"Staged tile size {image.size}; expected {dimensions}"
+                    )
+                stitched.paste(image, (x, y), image)
+
+    return stitched
 
 
 def white_balance(pilImg):
@@ -86,38 +197,46 @@ def white_balance(pilImg):
 
 
 def fetch_image(args):
-    date_with_delay = datetime.datetime.now(datetime.timezone.utc)
-    date_with_delay = date_with_delay - datetime.timedelta(hours=3)
+    """Fetch Sentinel-3 imagery, optionally anchored to a requested UTC date.
+
+    Without ``args.date`` the historical four-day offset used by the original
+    wallpaper source is preserved. With a date, the requested day is used as
+    the anchor and the following three requests fill nearby gaps from earlier
+    days, allowing the CLI and GUI to inspect past imagery.
+    """
+    requested_date = getattr(args, "date", None)
+    if requested_date:
+        try:
+            anchor_date = datetime.date.fromisoformat(requested_date)
+        except (TypeError, ValueError):
+            raise ValueError("--date must use YYYY-MM-DD") from None
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+        if anchor_date > today:
+            raise ValueError("--date cannot be in the future")
+        anchor = datetime.datetime.combine(
+            anchor_date, datetime.time.min, tzinfo=datetime.timezone.utc
+        )
+        offsets = range(0, 4)
+    else:
+        anchor = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=3)
+        offsets = range(155, 159)
 
     from multiprocessing.pool import ThreadPool as Pool
 
     def download_func(day):
-        time = (
-            date_with_delay.strftime("%Y-%m-")
-            + str(date_with_delay.day - day).zfill(2)
-            + "T00:00:00Z"
+        time = (anchor - datetime.timedelta(days=day)).strftime(
+            "%Y-%m-%dT00:00:00Z"
         )
-        url = combine_url(args, "copernicus:daily_sentinel3ab_olci_l1_rgb_fulres", time)
-        print(f"Downloading Image from {time}...\nwith URl:   {url}")
-        img = download(url)
-        return img
+        return fetch_tiled(args, "copernicus:daily_sentinel3ab_olci_l1_rgb_fulres", time)
 
-    with Pool(4) as pool:
-        imgs = pool.map(download_func, [i for i in range(1, 5)])
+    with Pool(len(offsets)) as pool:
+        imgs = pool.map(download_func, offsets)
 
-    # Use the first image as the base
-    bg = imgs[0]
+    # Use the requested day (or the legacy anchor) as the base and overlay the
+    # neighboring requests to retain coverage where one day has missing pixels.
+    bg = imgs[0].convert("RGBA")
+    for img in imgs[1:]:
+        overlay = img.convert("RGBA")
+        bg.paste(overlay, (0, 0), overlay)
 
-    # Overlay the next 3 days worth of images overtop
-    for day in range(1, 4):
-        img = imgs[day]
-        if img.mode == "RGB":
-            a_channel = Image.new(
-                "L", img.size, 255
-            )  # 'L' 8-bit pixels, black and white
-            img.putalpha(a_channel)
-
-        bg.paste(img, (0, 0), img)
-
-    color_graded = white_balance(bg)
-    return color_graded
+    return bg.convert("RGB")

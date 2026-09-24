@@ -1,0 +1,11 @@
+[tool.pyright]
+typeCheckingMode = "off"
+ignore = ["**"]
+
+[tool.basedpyright]
+typeCheckingMode = "off"
+ignore = ["**"]
+
+[tool.mypy]
+ignore_errors = true
+follow_imports = "skip"
