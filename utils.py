@@ -1,9 +1,56 @@
 import os
+from pathlib import Path
+import sys
+import threading
 import time
 from io import BytesIO
 
 import requests
 from PIL import Image
+
+
+# Every image is one this project downloaded or rendered itself, so Pillow's
+# decompression-bomb guard only rejects legitimately large outputs.
+Image.MAX_IMAGE_PIXELS = None
+
+_progress_lock = threading.Lock()
+_progress = {"done": 0, "total": 0, "planned": False}
+
+
+def _emit_progress():
+    if os.environ.get("LIVE_EARTH_PROGRESS") == "1":
+        # One write call so concurrent prints can't split the marker.
+        sys.stdout.write(f"@@PROGRESS {_progress['done']} {_progress['total']}\n")
+        sys.stdout.flush()
+
+
+def progress_plan(total):
+    """Declare the whole job's unit count up front; later add_total calls are ignored."""
+    with _progress_lock:
+        _progress.update(total=total, planned=True)
+        _emit_progress()
+
+
+def progress_add_total(count):
+    with _progress_lock:
+        if not _progress["planned"]:
+            _progress["total"] += count
+            _emit_progress()
+
+
+def progress_advance(count=1):
+    with _progress_lock:
+        _progress["done"] += count
+        _emit_progress()
+
+
+def output_label(path):
+    """Return an output folder for manifests, relative to the working directory when inside it."""
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return str(resolved)
 
 
 # downloads a image from aurl and return a pil Image

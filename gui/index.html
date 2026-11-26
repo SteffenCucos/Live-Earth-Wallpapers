@@ -17,23 +17,27 @@
     .tools { display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:20px; }
     form { display:grid; gap:14px; } .fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
     label { display:grid; gap:5px; color:#c8d6da; font-size:13px; } label small { color:var(--muted); font-weight:400; }
-    input,select { width:100%; border:1px solid #344854; border-radius:7px; padding:9px 10px; background:#0c151b; color:#edf5f5; font:inherit; }
-    input:focus,select:focus { outline:2px solid #65d8d066; border-color:var(--accent); }
+    input,select,textarea { width:100%; border:1px solid #344854; border-radius:7px; padding:9px 10px; background:#0c151b; color:#edf5f5; font:inherit; }
+    input:focus,select:focus,textarea:focus { outline:2px solid #65d8d066; border-color:var(--accent); }
+    .settings-changed input,.settings-changed select { animation:settings-pulse .9s ease-in-out 0s 3; }
+    @keyframes settings-pulse { 0%,100% { box-shadow:0 0 0 0 #65d8d000; border-color:#344854; } 50% { box-shadow:0 0 0 4px #65d8d088; border-color:var(--accent); } }
     .wide { grid-column:1/-1; } .hidden { display:none !important; }
     .tool-tabs { display:flex; gap:8px; margin:0 0; } .tool-tabs button { background:#263b45; color:#e5f2f2; } .tool-tabs button.active { background:var(--accent); color:#092124; } .tool-card { min-width:0; } input[readonly] { color:#9eb0b5; background:#17242b; cursor:not-allowed; }
     .tool-tab-holder { width: 500px; }
     button { cursor:pointer; border:0; border-radius:8px; padding:10px 15px; background:var(--accent); color:#092124; font-weight:700; font:inherit; }
     button.secondary { background:#263b45; color:#e5f2f2; } button.danger { background:#5a292d; color:#ffd9d9; }
     .toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; justify-content:space-between; }
+    .paste-settings { flex-basis:100%; display:grid; gap:8px; } .paste-settings textarea { min-height:120px; resize:vertical; font:12px ui-monospace,SFMono-Regular,Menlo,monospace; }
     .hint { color:var(--muted); font-size:13px; } .status { color:var(--accent); min-height:1.4em; }
     .job-entry { border-top:1px solid #1e2d34; padding:6px 0; } .job-entry:first-child { border-top:0; }
     .job-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; } .job-row code { color:#b9cbcf; }
     .job-log { white-space:pre-wrap; overflow:auto; max-height:290px; min-height:55px; margin:7px 0 3px; background:#071015; border:1px solid #1f3038; border-radius:8px; padding:11px; color:#d7e8e8; font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; }
     .coordinate-label { background:#0b1a20e8; border:1px solid #65d8d0; border-radius:5px; box-shadow:0 2px 8px #0008; color:#dffafa; font:11px/1.3 ui-monospace,SFMono-Regular,Consolas,monospace; padding:3px 5px; white-space:nowrap; }
     .coordinate-label:before { display:none; }
-    .job-sections { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:12px; } .job-group { min-width:0; border:1px solid var(--line); border-radius:9px; padding:10px 12px; background:#0c151b; } .job-group h3 { font-size:14px; margin:0 0 7px; } .job-list { min-height:24px; max-height:190px; overflow-y:auto; padding-right:5px; }
+    .job-sections { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:12px; } .job-group { min-width:0; border:1px solid var(--line); border-radius:9px; padding:10px 12px; background:#0c151b; } .job-group h3 { font-size:14px; margin:0 0 7px; } .job-list { min-height:24px; max-height:275px; overflow-y:auto; padding-right:5px; }
     .job-pill { padding:2px 8px; border-radius:20px; background:#253740; font-size:12px; } .job-pill.failed { color:var(--danger); }
-    #map { aspect-ratio:16 / 9; height:auto; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#0a1419; } .map-preview { position:absolute; z-index:1000; top:12px; right:12px; width:min(360px,calc(100% - 24px)); padding:8px; border:1px solid var(--accent); border-radius:9px; background:#071015eF; box-shadow:0 5px 18px #0009; } .map-preview img { width:100%; height:auto; display:block; border-radius:5px; } .map-preview strong { display:block; margin-bottom:5px; } .map-preview small { display:block; color:var(--muted); margin-top:5px; } .map-picker { margin:16px 0 22px; } .map-controls { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:10px; } .map-controls label { display:flex; align-items:center; gap:7px; } .map-controls select { width:auto; min-width:145px; }
+    .draggable-region { cursor:move; } .job-progress { height:6px; margin:6px 0 2px; border-radius:4px; background:#1e2d34; overflow:hidden; } .job-progress-bar { height:100%; background:var(--accent); } .job-progress-bar.failed { background:var(--danger); } .job-progress-text { color:var(--muted); font-size:12px; }
+    #map { aspect-ratio:16 / 9; height:auto; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#0a1419; } .map-pane { display:flex; flex-direction:column; flex:1; min-height:0; } #sky-map { position:relative; aspect-ratio:16 / 9; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#000; } section:first-child > #map-picker #sky-map { flex:1; min-height:410px; aspect-ratio:auto; } .map-preview { position:absolute; z-index:1000; top:12px; right:12px; width:min(360px,calc(100% - 24px)); padding:8px; border:1px solid var(--accent); border-radius:9px; background:#071015eF; box-shadow:0 5px 18px #0009; } .map-preview img { width:100%; height:auto; display:block; border-radius:5px; } .map-preview strong { display:block; margin-bottom:5px; } .map-preview small { display:block; color:var(--muted); margin-top:5px; } .map-picker { margin:16px 0 22px; } .map-controls { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:10px; } .map-controls label { display:flex; align-items:center; gap:7px; } .map-controls select { width:auto; min-width:145px; }
     .artifacts { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:14px; }
     .artifact { overflow:hidden; border:1px solid var(--line); border-radius:10px; background:#0c151b; } .artifact-media { height:170px; display:grid; place-items:center; background:#050a0d; }
     .artifact img,.artifact video { max-width:100%; max-height:170px; display:block; } .artifact video { width:100%; height:100%; object-fit:contain; }
@@ -42,14 +46,21 @@
     .folder-head { padding:12px 12px 8px; display:flex; justify-content:space-between; gap:8px; align-items:start; } .folder-head strong { overflow-wrap:anywhere; }
     .badge { flex:0 0 auto; padding:2px 7px; border-radius:10px; background:#264c4b; color:#9af0e8; font-size:11px; }
     details.folder-files { border-top:1px solid var(--line); } details.folder-files summary { cursor:pointer; padding:8px 12px; color:#c6d7da; font-size:13px; } .file-list { max-height:220px; overflow:auto; padding:0 12px 10px; margin:0; list-style:none; } .file-list li { padding:4px 0; border-top:1px solid #1e2d34; font-size:12px; } .file-list a { color:#b9e9e5; text-decoration:none; } .file-list a:hover { text-decoration:underline; }
-    @media (max-width:1000px) { section:first-child { display:block; } section:first-child > .toolbar, section:first-child > #map-picker, section:first-child > .tool-tabs, section:first-child > .tools { grid-column:auto; grid-row:auto; } section:first-child > #map-picker { height:auto; margin:16px 0 22px; display:block; } section:first-child > #map-picker #map { min-height:0; height:auto; aspect-ratio:16 / 9; } .job-sections { grid-template-columns:1fr; } } @media (max-width:700px) { header { align-items:flex-start; flex-direction:column; gap:4px; } .tools { grid-template-columns:1fr; } .fields { grid-template-columns:1fr; } .wide { grid-column:auto; } section { padding:16px; } }
+    dialog.room-dialog { width:min(1500px,94vw); max-width:none; max-height:94vh; padding:0; border:1px solid var(--line); border-radius:14px; background:var(--panel); color:#edf5f5; box-shadow:0 20px 60px #000c; } dialog.room-dialog::backdrop { background:#000b; } .room-body { padding:18px 20px 20px; }
+    .room-head { display:flex; justify-content:space-between; align-items:start; gap:12px; } .room-head h2 { margin:0 0 2px; } .room-head .hint { overflow-wrap:anywhere; }
+    .room-controls { display:flex; flex-wrap:wrap; align-items:end; gap:10px 18px; margin:14px 0 12px; } .room-controls label { flex:1 1 320px; } .room-controls output { color:var(--accent); font-weight:700; } .room-controls input[type=range] { padding:0; border:0; background:none; accent-color:var(--accent); } .room-size { color:#c8d6da; font-size:14px; min-width:270px; padding-bottom:4px; }
+    .room-stage { position:relative; border-radius:9px; overflow:hidden; background:#050a0d; } .room-stage canvas { display:block; width:100%; height:auto; aspect-ratio:3 / 2; max-height:calc(94vh - 190px); object-fit:contain; } .room-stage canvas.blank { visibility:hidden; }
+    .room-status { position:absolute; inset:0; display:grid; place-items:center; padding:20px; text-align:center; background:#050a0dcc; color:#dffafa; } .room-status.error { color:var(--danger); }
+    @media (max-width:1000px) { section:first-child { display:block; } section:first-child > .toolbar, section:first-child > #map-picker, section:first-child > .tool-tabs, section:first-child > .tools { grid-column:auto; grid-row:auto; } section:first-child > #map-picker { height:auto; margin:16px 0 22px; display:block; } section:first-child > #map-picker #map { min-height:0; height:auto; aspect-ratio:16 / 9; } section:first-child > #map-picker #sky-map { min-height:0; aspect-ratio:16 / 9; } .job-sections { grid-template-columns:1fr; } } @media (max-width:700px) { header { align-items:flex-start; flex-direction:column; gap:4px; } .tools { grid-template-columns:1fr; } .fields { grid-template-columns:1fr; } .wide { grid-column:auto; } section { padding:16px; } }
   </style>
 </head>
 <body>
   <header><h1>Live Earth Wallpapers</h1><p>Local control panel for generated imagery and the existing command-line tools. Jobs run in this project folder; their stdout and stderr appear live below.</p></header>
   <main>
-    <section><div class="toolbar"><div><h2>Run a tool</h2><div class="hint">Sentinel-2 uses about 10 m/pixel and Sentinel-3 about 300 m/pixel; dimensions derive from span or bbox.</div></div><div id="status" class="status"></div></div>
+    <section id="run-tool-section"><div class="toolbar"><div><h2>Run a tool</h2><div class="hint">Sentinel-2 uses about 10 m/pixel and Sentinel-3 about 300 m/pixel; dimensions derive from span or bbox.</div></div><div id="status" class="status"></div><button type="button" class="secondary" id="paste-settings" aria-expanded="false" aria-controls="paste-settings-panel">Paste settings</button>
+        <div id="paste-settings-panel" class="paste-settings hidden"><textarea id="paste-settings-text" aria-label="Settings JSON" placeholder='{"tool": "image", "options": {"source": "sentinel-2", ...}}'></textarea><div class="job-row"><button type="button" id="apply-pasted-settings">Apply settings</button><button type="button" class="secondary" id="cancel-pasted-settings">Cancel</button><span class="hint">Accepts copied settings, an image metadata JSON file, or a timelapse manifest.json.</span></div></div></div>
       <div id="map-picker" class="map-picker">
+        <div id="earth-picker" class="map-pane">
         <div class="map-controls">
           <span class="hint">Map selection applies to the active tool tab.</span>
           <button type="button" class="secondary" id="pick-center">Pick center</button>
@@ -57,19 +68,26 @@
           <span id="map-status" class="hint">Click the map to set a center coordinate.</span>
         </div>
         <div id="map" aria-label="Interactive world map"><div id="map-preview" class="map-preview hidden" aria-live="polite"></div></div>
-        <div class="hint" style="margin-top:7px">Zoom in to city level. Center mode uses one click; bounding-box mode uses two opposite-corner clicks. Exact boxes apply to timelapses and Sentinel-3 images; Sentinel-2 images receive a center plus span and aspect ratio.</div>
+        <div class="hint" style="margin-top:7px">Zoom in to city level. Center mode uses one click and outlines the area the span will render (dashed); bounding-box mode uses two opposite-corner clicks. Exact boxes apply to timelapses and Sentinel-3 images; Sentinel-2 images receive a center plus span and aspect ratio.</div>
+        </div>
+        <div id="sky-picker" class="map-pane hidden">
+          <div class="map-controls"><span class="hint">Drag the sky to frame the image; the box is the area it will cover.</span><span id="sky-status" class="hint" aria-live="polite"></span></div>
+          <div id="sky-map" aria-label="Interactive sky map"></div>
+          <div class="hint" style="margin-top:7px">Sky maps from ESA's mirror of CDS's surveys, drawn with Aladin Lite from CDS, Strasbourg. Scroll to zoom.</div>
+        </div>
       </div>
       <div class="tool-tab-holder">
         <div class="tool-tabs" role="tablist" aria-label="Tool selection"><button type="button" id="show-image" class="active" role="tab" aria-selected="true">Single image</button><button type="button" id="show-timelapse" role="tab" aria-selected="false">Timelapse</button></div>
         <div class="tools">
           <div id="image-tool-card" class="tool-card"><h3>Single image</h3><form id="image-form">
             <div class="fields">
-              <label>Source<select id="image-source" name="source"><option value="sentinel-2">Sentinel-2 (10 m)</option><option value="sentinel-3">Sentinel-3</option><option value="goes-18">GOES-18</option><option value="goes-19">GOES-19</option><option value="himawari">Himawari</option><option value="meteosat-9">Meteosat-9</option><option value="meteosat-11">Meteosat-11</option><option value="sdo">SDO</option></select><small id="image-source-help" class="hint"></small></label><label id="zoom-field">Zoom level<input name="zoom_level" type="number" min="0" max="4"><small id="zoom-help">Satellite zoom level 0-4</small></label><label id="color-mode-field">Color mode<select id="image-color-mode" name="color_mode"><option value="">Default</option></select></label>
+              <label>Source<select id="image-source" name="source"><option value="sentinel-2">Sentinel-2 (10 m)</option><option value="sentinel-3">Sentinel-3</option><option value="goes-18">GOES-18</option><option value="goes-19">GOES-19</option><option value="himawari">Himawari</option><option value="meteosat-9">Meteosat-9</option><option value="meteosat-11">Meteosat-11</option><option value="sdo">SDO</option><option value="skyview">SkyView (stars)</option></select><small id="image-source-help" class="hint"></small></label><label id="zoom-field">Zoom level<input name="zoom_level" type="number" min="0" max="4"><small id="zoom-help">Satellite zoom level 0-4</small></label><label id="color-mode-field">Color mode<select id="image-color-mode" name="color_mode"><option value="">Default</option></select></label>
               <label class="region-only">Location type<select name="location_mode" id="image-location-mode"><option value="coords">Coordinates</option><option value="city">City</option><option value="bbox">Bounding box</option></select></label>
               <div id="image-coords-fields" class="fields wide region-only"><label>Latitude<input name="latitude" type="number" step="any"></label><label>Longitude<input name="longitude" type="number" step="any"></label></div>
               <label id="image-city-field" class="hidden region-only">City<input name="city" list="cities"></label>
               <div id="image-bbox-fields" class="fields wide hidden region-only"><label>West<input name="west" type="number" step="any"></label><label>South<input name="south" type="number" step="any"></label><label>East<input name="east" type="number" step="any"></label><label>North<input name="north" type="number" step="any"></label></div>
               <label id="image-span-field" class="regional-only">Span (km)<input name="span_km" type="number" step="any"><small>Full image width</small></label><label id="image-aspect-field" class="regional-only">Aspect ratio<input name="aspect_ratio" value="16:9" readonly></label>
+              <label class="sky-only hidden">Target<input name="target" placeholder="M42"><small>Object name, or RA,Dec in degrees</small></label><label class="sky-only hidden">Field of view (°)<input name="fov" type="number" step="any" min="0" max="60"><small>Full image width</small></label>
               <label class="resolution-field">Width<input name="width" type="number" min="32" readonly><small class="resolution-help">Derived from satellite resolution</small></label><label class="resolution-field">Height<input name="height" type="number" min="32" readonly><small class="resolution-help">Derived from satellite resolution</small></label><label id="downsample-field" class="full-disk-only hidden">Output scale<select name="downsample"><option value="1">Full resolution (1x)</option><option value="2">Half resolution (2x smaller)</option><option value="4">Quarter resolution (4x smaller)</option><option value="8">8x smaller</option><option value="16">16x smaller</option><option value="32">32x smaller</option></select><small id="downsample-help" class="resolution-help"></small></label>
               <label class="historical-date">Date (UTC, optional)<input name="date" type="date"></label><label class="sentinel2-only">Lookback days<input name="lookback_days" type="number" min="1" max="366"></label>
               <label class="sentinel2-only">Max cloud cover %<input name="max_cloud_cover" type="number" min="0" max="100" step="any"></label><label>Save directory<input name="directory"></label>
@@ -84,10 +102,10 @@
               <label id="city-field" class="hidden timelapse-region-only">City<input name="city" list="cities"></label>
               <div id="bbox-fields" class="fields wide hidden timelapse-region-only"><label>West<input name="west" type="number" step="any"></label><label>South<input name="south" type="number" step="any"></label><label>East<input name="east" type="number" step="any"></label><label>North<input name="north" type="number" step="any"></label></div>
               <label id="timelapse-span-field" class="timelapse-region-only">Span (km)<input name="span_km" type="number" step="any"><small>Full region width</small></label><label id="timelapse-aspect-field" class="timelapse-region-only">Aspect ratio<input name="aspect_ratio" value="16:9" readonly></label>
-              <label>Start date<input name="start" type="date" required></label><label>End date<input name="end" type="date" required></label>
+              <label>Start date<input name="start" type="date" required></label><label>End date<input name="end" type="date" required></label><label class="timelapse-regional-only">Increment<select name="increment"><option value="day">Day</option><option value="week">Week</option><option value="month">Month</option></select><small>Frame step from the start date; each frame adds that period's imagery</small></label>
               <label class="resolution-field">Width<input name="width" type="number" min="32" readonly><small class="resolution-help">Derived from satellite resolution</small></label><label class="resolution-field">Height<input name="height" type="number" min="32" readonly><small class="resolution-help">Derived from satellite resolution</small></label><label id="timelapse-downsample-field" class="full-disk-only hidden">Output scale<select name="downsample"><option value="1">Full resolution (1x)</option><option value="2">Half resolution (2x smaller)</option><option value="4">Quarter resolution (4x smaller)</option><option value="8">8x smaller</option><option value="16">16x smaller</option><option value="32">32x smaller</option></select><small id="timelapse-downsample-help" class="resolution-help"></small></label>
               <label>FPS<input name="fps" type="number" min="0.1" max="50" step="any"></label><label>Format<select name="format"><option value="mp4">MP4</option><option value="gif">GIF</option></select></label>
-              <label class="timelapse-regional-only">Workers<input name="workers" type="number" min="1"></label><label class="timelapse-regional-only">Retries<input name="retries" type="number" min="1" max="3"></label>
+              <label>Frame workers<input name="workers" type="number" min="1"></label><label class="full-disk-only hidden">Tile workers per frame<input name="tile_workers" type="number" min="1"></label><label class="timelapse-regional-only">Retries<input name="retries" type="number" min="1" max="3"></label>
               <label class="timelapse-sentinel2-only">Max cloud cover %<input name="max_cloud_cover" type="number" min="0" max="100" step="any"></label><label>Output directory<input name="output"></label>
             </div><button type="submit">Run timelapse command</button>
           </form></div>
@@ -97,15 +115,29 @@
     <section><div class="toolbar"><div><h2>Live job output</h2><div class="hint">The stream is the child process output, including retries and errors.</div></div><button class="secondary" id="refresh-jobs">Refresh jobs</button></div><div class="job-sections"><div class="job-group"><h3>In progress</h3><div id="jobs-in-progress" class="job-list"></div></div><div class="job-group"><h3>Failed</h3><div id="jobs-failed" class="job-list fixed"></div></div><div class="job-group"><h3>Completed</h3><div id="jobs-completed" class="job-list fixed"></div></div></div></section>
     <section><div class="toolbar"><div><h2>Artifacts</h2><div class="hint">Artifacts from gui_outputs/image and gui_outputs/timelapse; thumbnails refresh while a job is running.</div></div><button class="secondary" id="refresh-files">Refresh files</button></div><div id="artifacts" class="artifacts"></div></section>
   </main>
+  <dialog id="room-dialog" class="room-dialog" aria-labelledby="room-title">
+    <div class="room-body">
+      <div class="room-head"><div><h2 id="room-title">Preview on a wall</h2><div id="room-path" class="hint"></div></div><button type="button" class="secondary" id="room-close">Close</button></div>
+      <div class="room-controls">
+        <label for="room-dpi"><span>Print resolution <output id="room-dpi-value" for="room-dpi">300 DPI</output></span><input type="range" id="room-dpi" min="100" max="1200" step="50" value="300" list="room-dpi-ticks" aria-valuetext="300 DPI"><small class="hint">100–200 DPI looks sharp from across a room; 300 holds up nose to the print.</small></label>
+        <span id="room-size" class="room-size"></span>
+        <button type="button" class="secondary hidden" id="room-download">Download</button>
+      </div>
+      <div class="room-stage"><canvas id="room-canvas" class="blank" width="3000" height="2000" role="img" aria-label="The image framed on a wall above a sofa, drawn to scale"></canvas><div id="room-status" class="room-status hidden" role="status"></div></div>
+      <datalist id="room-dpi-ticks"><option value="100"></option><option value="200"></option><option value="300"></option><option value="400"></option><option value="500"></option><option value="600"></option><option value="700"></option><option value="800"></option><option value="900"></option><option value="1000"></option><option value="1100"></option><option value="1200"></option></datalist>
+    </div>
+  </dialog>
   <datalist id="cities"></datalist>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/files/gui/room_preview.js"></script>
+  <script src="/files/gui/sky_map.js"></script>
   <script>
     const $ = (s) => document.querySelector(s);
     let expandedJob = null, stream = null;
     function formObject(form) { return Object.fromEntries(new FormData(form).entries()); }
     function setDefaults(form, defaults) { for (const [key, value] of Object.entries(defaults)) if (form.elements[key]) form.elements[key].value = value; }
     function esc(value) { return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-    let map = null, mapMode = 'center', pendingCorner = null, boxLayer = null, coordinateMarkers = [], mapReferenceMarkers = [], activeTool = 'image', selectedMapGeometry = null, previewRequestNumber = 0, previewTimer = null;
+    let map = null, mapMode = 'center', pendingCorner = null, boxLayer = null, coordinateMarkers = [], mapReferenceMarkers = [], activeTool = 'image', selectedMapGeometry = null, previewRequestNumber = 0, previewTimer = null, footprintRequestNumber = 0;
     function clearCoordinateMarkers() { coordinateMarkers.forEach(marker => marker.remove()); coordinateMarkers = []; }
     function coordinateLabel(label, lat, lon) { return label + '<br>Lat ' + lat.toFixed(6) + '<br>Lon ' + lon.toFixed(6); }
     function showCoordinateMarker(label, lat, lon, radius = 7) { clearCoordinateMarkers(); const marker = L.circleMarker([lat, lon], { radius, color: '#65d8d0', fillColor: '#65d8d0', fillOpacity: 0.9, weight: 2 }).addTo(map); marker.bindTooltip(coordinateLabel(label, lat, lon), { permanent: true, direction: 'top', offset: [0, -radius], className: 'coordinate-label' }).openTooltip(); coordinateMarkers = [marker]; }
@@ -140,7 +172,51 @@
         if (requestNumber === previewRequestNumber) showMapPreviewMessage(error.message || 'Could not generate the preview');
       }
     }
-    function scheduleMapPreview() { clearTimeout(previewTimer); previewTimer = setTimeout(requestMapPreview, 250); }
+    async function showRenderFootprint() {
+      if (selectedMapGeometry?.type !== 'center') return;
+      const form = activeTool === 'image' ? document.getElementById('image-form') : document.getElementById('timelapse-form');
+      const requestNumber = ++footprintRequestNumber;
+      let bbox = null;
+      try {
+        const response = await fetch('/api/footprint', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({tool:activeTool, options:formObject(form)}) });
+        if (response.ok) bbox = (await response.json()).bbox;
+      } catch (error) { /* The preview panel reports why the area is unavailable. */ }
+      if (requestNumber !== footprintRequestNumber || selectedMapGeometry?.type !== 'center') return;
+      if (boxLayer) { boxLayer.remove(); boxLayer = null; }
+      if (!bbox) return;
+      const [west, south, east, north] = bbox;
+      boxLayer = makeDraggable(L.rectangle([[south, west], [north, east]], { color: '#65d8d0', weight: 2, dashArray: '6 5', fillOpacity: 0.08, className: 'draggable-region' }).addTo(map));
+    }
+    // A placed region can be dragged to move it; the form follows when the drag ends.
+    let regionDragged = false;
+    function makeDraggable(layer) {
+      layer.on('click', L.DomEvent.stopPropagation);
+      layer.on('mousedown', event => {
+        L.DomEvent.stop(event);
+        map.dragging.disable();
+        const start = event.latlng, startBounds = layer.getBounds();
+        let shift = null;
+        const move = moveEvent => {
+          shift = [moveEvent.latlng.lat - start.lat, moveEvent.latlng.lng - start.lng];
+          layer.setBounds([[startBounds.getSouth() + shift[0], startBounds.getWest() + shift[1]], [startBounds.getNorth() + shift[0], startBounds.getEast() + shift[1]]]);
+        };
+        const end = () => {
+          map.off('mousemove', move);
+          L.DomEvent.off(document, 'mouseup', end);
+          map.dragging.enable();
+          if (!shift) return;
+          // The click that ends a drag shouldn't also pick a new centre.
+          regionDragged = true;
+          setTimeout(() => { regionDragged = false; }, 0);
+          if (selectedMapGeometry?.type === 'center') applyCenter(selectedMapGeometry.lat + shift[0], selectedMapGeometry.lon + shift[1]);
+          else applyBounds(layer.getBounds());
+        };
+        map.on('mousemove', move);
+        L.DomEvent.on(document, 'mouseup', end);
+      });
+      return layer;
+    }
+    function scheduleMapPreview() { if (skySelected()) return; clearTimeout(previewTimer); previewTimer = setTimeout(() => { showRenderFootprint(); requestMapPreview(); }, 250); }
     function clearMapReferenceMarkers() { mapReferenceMarkers.forEach(marker => marker.remove()); mapReferenceMarkers = []; }
     function updateMapReferenceMarkers() { if (!map) return; clearMapReferenceMarkers(); const worldEdgeLat = 85.05112878; const points = [[0, 0], [worldEdgeLat, -180], [worldEdgeLat, 180], [-worldEdgeLat, -180], [-worldEdgeLat, 180]]; mapReferenceMarkers = points.map(([lat, lon]) => L.circleMarker([lat, lon], { radius: 6, color: '#ff4d4d', fillColor: '#ff2f2f', fillOpacity: 0.95, weight: 2, interactive: false }).addTo(map)); }
     function applyCenter(lat, lon) {
@@ -207,12 +283,13 @@
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
       updateMapReferenceMarkers();
       map.on('click', event => {
+        if (regionDragged) return;
         if (mapMode === 'center') { applyCenter(event.latlng.lat, event.latlng.lng); return; }
         if (!pendingCorner) { clearMapSelection(); pendingCorner = event.latlng; showCoordinateMarker('Corner 1', event.latlng.lat, event.latlng.lng); $('#map-status').textContent = 'First corner set; click the opposite corner.'; return; }
         const bounds = L.latLngBounds(pendingCorner, event.latlng);
         pendingCorner = null;
         if (boxLayer) boxLayer.remove();
-        boxLayer = L.rectangle(bounds, { color: '#65d8d0', weight: 2, fillOpacity: 0.12 }).addTo(map);
+        boxLayer = makeDraggable(L.rectangle(bounds, { color: '#65d8d0', weight: 2, fillOpacity: 0.12, className: 'draggable-region' }).addTo(map));
         applyBounds(bounds);
       });
       $('#pick-center').onclick = () => { mapMode = 'center'; clearMapSelection(); $('#map-status').textContent = 'Click the map to set a center coordinate.'; };
@@ -229,7 +306,122 @@
     }
     function folderFiles(folder) {
       if (!folder.files.length) return '<p class="hint">No files published yet.</p>';
-      return folder.files.map(file => `<li><a href="${encodeURI(file.url)}" target="_blank">${esc(file.name)}</a> <small>${formatBytes(file.size)} | ${esc(file.modified)}</small></li>`).join('');
+      return folder.files.map(file => {
+        const metadataLink = file.metadata_url ? ` <a href="${encodeURI(file.metadata_url)}" target="_blank">Metadata</a>` : '';
+        const loadButton = file.settings ? settingsButtons(file.settings) : '';
+        return `<li><a href="${encodeURI(file.url)}" target="_blank">${esc(file.name)}</a> <small>${formatBytes(file.size)} | ${esc(file.modified)}</small>${metadataLink}${loadButton}${roomButton(file)}</li>`;
+      }).join('');
+    }
+    // Room previews the command line already saved are skipped; previewing them again adds nothing.
+    function roomButton(file) { return file?.kind === 'image' && !/_room_\d+dpi\.jpg$/.test(file.name) ? ` <button class="secondary" data-room-preview="${esc(file.path)}">Preview on wall</button>` : ''; }
+    function settingsButtons(settings) { const data = esc(JSON.stringify(settings)); return ` <button class="secondary" data-load-settings="${data}">Load settings</button> <button class="secondary" data-copy-settings="${data}">Copy settings</button>`; }
+    async function copySettings(settings) {
+      try { await navigator.clipboard.writeText(JSON.stringify(settings, null, 2)); $('#status').textContent = 'Settings copied; use Paste settings to restore them.'; }
+      catch (error) { $('#status').textContent = 'Could not copy settings: ' + (error.message || error); }
+    }
+    // Timelapse manifests record the run rather than the form; rebuild timelapse settings from them.
+    function settingsFromManifest(manifest) {
+      const options = { start: manifest.start, end: manifest.end };
+      if (typeof options.start !== 'string' || typeof options.end !== 'string') throw new Error('The manifest has no start and end dates.');
+      if (manifest.timestamps) {
+        if (!IMAGE_PROFILES[manifest.source]?.fullDisk) throw new Error('Unknown full-disk source in the manifest.');
+        Object.assign(options, { source: manifest.source, color_mode: manifest.color_mode, interval: manifest.interval, downsample: manifest.downsample });
+      } else {
+        const bbox = manifest.bbox_west_south_east_north;
+        if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(Number.isFinite)) throw new Error('The manifest has no valid bounding box.');
+        const [west, south, east, north] = bbox;
+        // Sentinel-3 manifests predate the source field and name only their WMS layer.
+        Object.assign(options, { source: manifest.source === 'sentinel-2' ? 'sentinel-2' : 'sentinel-3', location_mode: 'bbox', west, south, east, north, increment: manifest.increment || 'day' });
+        if (manifest.max_cloud_cover !== undefined) options.max_cloud_cover = manifest.max_cloud_cover;
+      }
+      for (const key of ['fps', 'workers', 'tile_workers', 'output']) if (manifest[key] !== undefined) options[key] = manifest[key];
+      // MP4 needs even sizes, so an odd-sized run without a recorded format was a GIF.
+      if (manifest.format) options.format = manifest.format;
+      else if (manifest.width % 2 || manifest.height % 2) options.format = 'gif';
+      return { tool: 'timelapse', options, manifest };
+    }
+    function parsePastedSettings(text) {
+      let settings;
+      try { settings = JSON.parse(text); } catch (error) { throw new Error('Settings must be valid JSON.'); }
+      if (settings && !settings.tool && (settings.bbox_west_south_east_north || settings.timestamps)) return settingsFromManifest(settings);
+      // Image metadata files carry tool and options at the top level too.
+      const options = settings?.options;
+      if (!['image', 'timelapse'].includes(settings?.tool) || !options || typeof options !== 'object' || Array.isArray(options)) throw new Error('Settings need "tool" set to "image" or "timelapse" and an "options" object.');
+      return { tool: settings.tool, options };
+    }
+    function togglePasteSettings(open) { $('#paste-settings-panel').classList.toggle('hidden', !open); $('#paste-settings').setAttribute('aria-expanded', open); if (open) $('#paste-settings-text').focus(); }
+    function applyPastedSettings() {
+      let settings;
+      try { settings = parsePastedSettings($('#paste-settings-text').value); } catch (error) { $('#status').textContent = error.message; return; }
+      applySavedSettings(settings);
+      $('#paste-settings-text').value = '';
+      togglePasteSettings(false);
+      $('#status').textContent = settings.manifest ? manifestNotes(settings.manifest) : 'Loaded pasted settings.';
+    }
+    function manifestNotes(manifest) {
+      const notes = ['Loaded timelapse manifest.'];
+      if (!manifest.output) notes.push("It doesn't record its folder: set Output directory to that folder to reuse its downloads.");
+      const form = $('#timelapse-form'), width = Number(form.elements.width.value), height = Number(form.elements.height.value);
+      if (manifest.width && (width !== manifest.width || height !== manifest.height)) notes.push(`Its frames are ${manifest.width}×${manifest.height} but these settings give ${width}×${height}, so reusing that folder will be rejected (it likely came from a center-and-span run).`);
+      return notes.join(' ');
+    }
+    function applySavedSettings(settings) {
+      if (!settings || !['image', 'timelapse'].includes(settings.tool) || !settings.options) return;
+      const tool = settings.tool;
+      const form = document.getElementById(tool + '-form');
+      const previousValues = new Map([...form.elements].filter(element => element.name).map(element => [element.name, element.value]));
+      setActiveTool(tool);
+      if (form.elements.source && settings.options.source) form.elements.source.value = settings.options.source;
+      if (tool === 'image') updateImageFields();
+      else updateTimelapseFields();
+      for (const [name, value] of Object.entries(settings.options)) {
+        if (form.elements[name]) form.elements[name].value = value;
+      }
+      if (tool === 'image') { updateImageLocationFields(); updateSkyMap(); }
+      else updateLocationFields();
+      for (const [name, value] of Object.entries(settings.options)) {
+        const element = form.elements[name];
+        const label = element?.closest('label');
+        if (!element || !label || label.closest('.hidden') || previousValues.get(name) === String(value)) continue;
+        label.classList.add('settings-changed');
+        setTimeout(() => label.classList.remove('settings-changed'), 2800);
+      }
+      restoreMapSelection(settings.options);
+      const section = $('#run-tool-section');
+      const stickyHeader = document.querySelector('header');
+      const top = section.getBoundingClientRect().top + window.scrollY - stickyHeader.offsetHeight - 12;
+      window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      $('#status').textContent = 'Loaded saved settings.';
+    }
+    function restoreMapSelection(options) {
+      if (!['sentinel-2', 'sentinel-3'].includes(options.source) || !map) {
+        clearMapSelection();
+        return;
+      }
+      const mode = options.location_mode || 'coords';
+      if (mode === 'bbox') {
+        const values = ['west', 'south', 'east', 'north'].map(name => Number(options[name]));
+        if (!values.every(Number.isFinite)) { clearMapSelection(); return; }
+        const [west, south, east, north] = values;
+        const bounds = L.latLngBounds([south, west], [north, east]);
+        if (boxLayer) boxLayer.remove();
+        boxLayer = makeDraggable(L.rectangle(bounds, { color: '#65d8d0', weight: 2, fillOpacity: 0.12, className: 'draggable-region' }).addTo(map));
+        showCornerMarkers(bounds);
+        selectedMapGeometry = { type: 'bbox' };
+        map.fitBounds(bounds, { padding: [24, 24] });
+        $('#map-status').textContent = 'Saved bounding box restored.';
+      } else if (mode === 'coords') {
+        const latitude = Number(options.latitude), longitude = Number(options.longitude);
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) { clearMapSelection(); return; }
+        if (boxLayer) { boxLayer.remove(); boxLayer = null; }
+        selectedMapGeometry = { type: 'center', lat: latitude, lon: longitude };
+        showCenterMarker(latitude, longitude);
+        map.setView([latitude, longitude], Math.max(map.getZoom(), 5));
+        $('#map-status').textContent = 'Saved center restored.';
+      } else {
+        clearMapSelection();
+      }
+      scheduleMapPreview();
     }
     async function loadFiles() {
       const data = await fetch('/api/files').then(r => r.json());
@@ -240,8 +432,76 @@
         if (folder.in_progress) badge = '<span class="badge">running</span>';
         let count = String(folder.files.length) + ' file';
         if (folder.files.length !== 1) count += 's';
-        return `<article class="artifact"><div class="folder-head"><strong>${esc(folder.name)}</strong>${badge}</div><div class="folder-preview">${folderPreview(folder)}</div><div class="artifact-info"><small>${esc(folder.path || 'Project root')} | ${count}${folder.latest ? ' | latest: ' + esc(folder.latest.name) : ''}</small></div><details class="folder-files"><summary>Show files</summary><ul class="file-list">${folderFiles(folder)}</ul></details></article>`;
+        const latestMetadata = folder.latest?.metadata_url ? ` <a href="${encodeURI(folder.latest.metadata_url)}" target="_blank">Metadata</a>` : '';
+        const loadLatestSettings = folder.latest?.settings ? settingsButtons(folder.latest.settings) : '';
+        return `<article class="artifact"><div class="folder-head"><strong>${esc(folder.name)}</strong>${badge}</div><div class="folder-preview">${folderPreview(folder)}</div><div class="artifact-info"><small>${esc(folder.path || 'Project root')} | ${count}${folder.latest ? ' | latest: ' + esc(folder.latest.name) : ''}</small><div>${latestMetadata}${loadLatestSettings}${roomButton(folder.latest)}</div></div><details class="folder-files"><summary>Show files</summary><ul class="file-list">${folderFiles(folder)}</ul></details></article>`;
       }).join('');
+      document.querySelectorAll('[data-copy-settings]').forEach(button => {
+        button.onclick = () => copySettings(JSON.parse(button.dataset.copySettings));
+      });
+      document.querySelectorAll('[data-load-settings]').forEach(button => {
+        button.onclick = () => applySavedSettings(JSON.parse(button.dataset.loadSettings));
+      });
+      document.querySelectorAll('[data-room-preview]').forEach(button => {
+        button.onclick = () => openRoomPreview(button.dataset.roomPreview);
+      });
+    }
+    // The open image as a browser-sized copy from the server; gui/room_preview.js draws the
+    // room around it on the canvas, so the slider redraws as it moves.
+    const roomPreview = { path: '', download: '', pixels: null, art: null, load: 0, frame: 0 };
+    function roomSizeText(dpi) {
+      if (!roomPreview.pixels) return '';
+      const [width, height] = roomPreview.pixels.map(pixels => pixels / dpi);
+      return `Prints ${width.toFixed(1)} × ${height.toFixed(1)} in (${(width * 2.54).toFixed(1)} × ${(height * 2.54).toFixed(1)} cm)`;
+    }
+    function updateRoomDpi() { const dpi = Number($('#room-dpi').value); $('#room-dpi-value').textContent = `${dpi} DPI`; $('#room-dpi').setAttribute('aria-valuetext', `${dpi} DPI`); $('#room-size').textContent = roomSizeText(dpi); return dpi; }
+    function showRoomStatus(message, error = false) { const status = $('#room-status'); status.textContent = message; status.classList.remove('hidden'); status.classList.toggle('error', error); }
+    function drawRoom() {
+      roomPreview.frame = 0;
+      const dpi = updateRoomDpi();
+      if (!roomPreview.art) return;
+      RoomPreview.render($('#room-canvas'), roomPreview.art, { dpi, pixelSize: roomPreview.pixels });
+      $('#room-canvas').classList.remove('blank');
+      $('#room-download').classList.remove('hidden');
+    }
+    // Slider moves can outpace the screen; draw at most once per frame.
+    function scheduleRoomDraw() { updateRoomDpi(); if (!roomPreview.frame) roomPreview.frame = requestAnimationFrame(drawRoom); }
+    async function openRoomPreview(path) {
+      const load = ++roomPreview.load;
+      const parts = path.split('/');
+      const name = parts.pop();
+      // Renders are mostly named backgroundImage.png, so downloads also carry the folder name.
+      Object.assign(roomPreview, { path, art: null, pixels: null, download: [parts.pop(), name.replace(/\.[^.]+$/, '')].filter(Boolean).join('_') });
+      $('#room-path').textContent = `${path} · drawn to scale with an 84 in (213 cm) sofa, a 175 cm man and a 162 cm woman`;
+      $('#room-canvas').classList.add('blank');
+      $('#room-download').classList.add('hidden');
+      updateRoomDpi();
+      $('#room-dialog').showModal();
+      showRoomStatus('Loading the image… the first preview of a large render can take up to a minute; later ones open at once.');
+      try {
+        const response = await fetch(`/api/wall-art?path=${encodeURIComponent(path)}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        const art = new Image();
+        art.src = data.url;
+        await art.decode();
+        // Ignore it if the popup was closed, or another image opened, while it loaded.
+        if (load !== roomPreview.load) return;
+        Object.assign(roomPreview, { art, pixels: [data.width, data.height] });
+        $('#room-status').classList.add('hidden');
+        drawRoom();
+      } catch (error) {
+        if (load === roomPreview.load) showRoomStatus(`Could not load the image: ${error.message}`, true);
+      }
+    }
+    function closeRoomPreview() { roomPreview.load++; roomPreview.art = null; cancelAnimationFrame(roomPreview.frame); roomPreview.frame = 0; }
+    function downloadRoomPreview() {
+      const name = `${roomPreview.download}_room_${updateRoomDpi()}dpi.jpg`;
+      $('#room-canvas').toBlob(blob => {
+        const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      }, 'image/jpeg', 0.92);
     }
     function numeric(form, name) { const value = Number(form.elements[name]?.value); return Number.isFinite(value) ? value : null; }
     function updateDerivedResolution(form, tool) {
@@ -249,6 +509,16 @@
       const regional = source === 'sentinel-2' || source === 'sentinel-3';
       if (!regional) {
         const profile = IMAGE_PROFILES[source];
+        if (profile?.sky) {
+          // Like skyview.request_size: the field of view at the survey's own pixel size, 16:9, at most 10800 x 6075 pixels in all.
+          const fov = numeric(form, 'fov');
+          if (fov === null || fov <= 0 || fov > 60) { form.elements.width.value = ''; form.elements.height.value = ''; form.querySelectorAll('.resolution-help').forEach(el => el.textContent = 'Field of view must be above 0 and at most 60°'); return; }
+          let width = Math.max(1, Math.round(fov * 3600 / profile.arcsec[form.elements.color_mode.value])), height = Math.max(1, Math.round(width * 9 / 16));
+          if (width * height > 10800 * 6075) { const shrink = Math.sqrt(10800 * 6075 / (width * height)); width = Math.max(1, Math.floor(width * shrink)); height = Math.max(1, Math.floor(height * shrink)); }
+          form.elements.width.value = width; form.elements.height.value = height;
+          form.querySelectorAll('.resolution-help').forEach(el => el.textContent = `${Number((fov * 3600 / width).toPrecision(4))} arcsec/pixel; 16:9`);
+          return;
+        }
         if (profile?.fullDisk) {
           const factor = Number(form.elements.downsample?.value || 1);
           const width = Math.max(32, Math.round(profile.nativeWidth / factor));
@@ -281,7 +551,7 @@
       form.querySelectorAll('.resolution-help').forEach(el => el.textContent = `${source === 'sentinel-2' ? '10' : '300'} m/pixel; ${mode === 'bbox' ? 'bbox aspect ratio' : '16:9'}`);
     }
     function updateLocationFields() { const mode = $('#location-mode').value; const fullDisk = Boolean(IMAGE_PROFILES[$('#timelapse-source').value]?.fullDisk); $('#coords-fields').classList.toggle('hidden', fullDisk || mode !== 'coords'); $('#city-field').classList.toggle('hidden', fullDisk || mode !== 'city'); $('#bbox-fields').classList.toggle('hidden', fullDisk || mode !== 'bbox'); $('#timelapse-span-field').classList.toggle('hidden', fullDisk || mode === 'bbox'); updateDerivedResolution($('#timelapse-form'), 'timelapse'); }
-    function updateImageLocationFields() { const mode = $('#image-location-mode').value; $('#image-coords-fields').classList.toggle('hidden', mode !== 'coords'); $('#image-city-field').classList.toggle('hidden', mode !== 'city'); $('#image-bbox-fields').classList.toggle('hidden', mode !== 'bbox'); $('#image-span-field').classList.toggle('hidden', mode === 'bbox'); updateDerivedResolution($('#image-form'), 'image'); }
+    function updateImageLocationFields() { const mode = $('#image-location-mode').value, region = IMAGE_PROFILES[$('#image-source').value].region; $('#image-coords-fields').classList.toggle('hidden', !region || mode !== 'coords'); $('#image-city-field').classList.toggle('hidden', !region || mode !== 'city'); $('#image-bbox-fields').classList.toggle('hidden', !region || mode !== 'bbox'); $('#image-span-field').classList.toggle('hidden', !region || mode === 'bbox'); updateDerivedResolution($('#image-form'), 'image'); }
     const IMAGE_PROFILES = {
       'sentinel-2': { region:true, fullDisk:false, modes:[], help:'10 m regional imagery; span and 16:9 apply.' },
       'sentinel-3': { region:true, fullDisk:false, modes:[], help:'300 m regional imagery; span and 16:9 apply.' },
@@ -290,9 +560,11 @@
       'himawari': { region:false, fullDisk:true, nativeWidth:11008, nativeHeight:11008, nativeResolution:'1 km', maxZoom:4, modes:['geocolor','natural_color'], help:'Full-disk imagery; 1 km native product grid.' },
       'meteosat-9': { region:false, fullDisk:true, nativeWidth:3712, nativeHeight:3712, nativeResolution:'3 km', maxZoom:3, modes:['geocolor','natural_color'], help:'Full-disk imagery; 3 km native product grid.' },
       'meteosat-11': { region:false, fullDisk:true, nativeWidth:3712, nativeHeight:3712, nativeResolution:'3 km', maxZoom:3, modes:['geocolor','natural_color'], help:'Full-disk imagery; 3 km native product grid.' },
-      'sdo': { region:false, fullDisk:false, modes:['0171','0171pfss','0304','0304pfss','HMIIC'], help:'Solar Dynamics Observatory imagery; choose an instrument/color mode.' }
+      'sdo': { region:false, fullDisk:false, modes:['0171','0171pfss','0304','0304pfss','HMIIC'], help:'Solar Dynamics Observatory imagery; choose an instrument/color mode.' },
+      // Arc seconds per pixel for each composite, as in skyview.py; Default is wise.
+      'skyview': { region:false, fullDisk:false, sky:true, modes:['wise','galex','dss2'], arcsec:{ '':1.375, wise:1.375, galex:1.5, dss2:1 }, help:'Stars and nebulae from NASA SkyView: wise is infrared and galex ultraviolet, both from satellites; dss2 is visible light from ground-based photographic plates.' }
     };
-    function updateImageFields() { const source = $('#image-source').value; const profile = IMAGE_PROFILES[source]; document.querySelectorAll('#image-form .region-only,#image-form .regional-only').forEach(el => el.classList.toggle('hidden', !profile.region)); document.querySelectorAll('#image-form .full-disk-only').forEach(el => el.classList.toggle('hidden', !profile.fullDisk)); document.querySelectorAll('#image-form .sentinel2-only').forEach(el => el.classList.toggle('hidden', source !== 'sentinel-2')); document.querySelectorAll('#image-form .historical-date').forEach(el => el.classList.toggle('hidden', !profile.region)); $('#image-source-help').textContent = profile.help; $('#downsample-help').textContent = profile.fullDisk ? `Native ${profile.nativeResolution}/pixel; choose an output scale to reduce storage.` : ''; $('#color-mode-field').classList.toggle('hidden', profile.modes.length === 0); $('#image-color-mode').innerHTML = '<option value="">Default</option>' + profile.modes.map(mode => `<option value="${mode}">${mode}</option>`).join(''); $('#zoom-field').classList.toggle('hidden', profile.region); $('#zoom-help').textContent = profile.fullDisk ? `Full disk at zoom ${profile.maxZoom}` : (source === 'sentinel-2' ? 'Satellite zoom fallback' : 'Satellite zoom level 0-4'); $('#image-form [name=zoom_level]').value = profile.maxZoom ?? (source === 'sentinel-3' ? '0' : '3'); if (profile.fullDisk) $('#image-form [name=downsample]').value = '1'; if (profile.region) $('#image-form [name=span_km]').value = source === 'sentinel-2' ? '38.4' : '300'; updateImageLocationFields(); }
+    function updateImageFields() { const source = $('#image-source').value; const profile = IMAGE_PROFILES[source]; document.querySelectorAll('#image-form .region-only,#image-form .regional-only').forEach(el => el.classList.toggle('hidden', !profile.region)); document.querySelectorAll('#image-form .full-disk-only').forEach(el => el.classList.toggle('hidden', !profile.fullDisk)); document.querySelectorAll('#image-form .sentinel2-only').forEach(el => el.classList.toggle('hidden', source !== 'sentinel-2')); document.querySelectorAll('#image-form .sky-only').forEach(el => el.classList.toggle('hidden', !profile.sky)); document.querySelectorAll('#image-form .historical-date').forEach(el => el.classList.toggle('hidden', !profile.region)); $('#image-source-help').textContent = profile.help; $('#downsample-help').textContent = profile.fullDisk ? `Native ${profile.nativeResolution}/pixel; choose an output scale to reduce storage.` : ''; $('#color-mode-field').classList.toggle('hidden', profile.modes.length === 0); $('#image-color-mode').innerHTML = '<option value="">Default</option>' + profile.modes.map(mode => `<option value="${mode}">${mode}</option>`).join(''); $('#zoom-field').classList.toggle('hidden', profile.region || Boolean(profile.sky)); $('#zoom-help').textContent = profile.fullDisk ? `Full disk at zoom ${profile.maxZoom}` : (source === 'sentinel-2' ? 'Satellite zoom fallback' : 'Satellite zoom level 0-4'); $('#image-form [name=zoom_level]').value = profile.maxZoom ?? (source === 'sentinel-3' ? '0' : '3'); if (profile.fullDisk) $('#image-form [name=downsample]').value = '1'; if (profile.region) $('#image-form [name=span_km]').value = source === 'sentinel-2' ? '38.4' : '300'; updateImageLocationFields(); updateSkyMap(); }
     function updateTimelapseFields() {
       const source = $('#timelapse-source').value;
       const profile = IMAGE_PROFILES[source];
@@ -313,22 +585,108 @@
       }
       updateLocationFields();
     }
-    function setActiveTool(tool) { activeTool = tool; const image = tool === 'image'; $('#image-tool-card').classList.toggle('hidden', !image); $('#timelapse-tool-card').classList.toggle('hidden', image); $('#show-image').classList.toggle('active', image); $('#show-timelapse').classList.toggle('active', !image); $('#show-image').setAttribute('aria-selected', image); $('#show-timelapse').setAttribute('aria-selected', !image);  if (selectedMapGeometry) scheduleMapPreview(); }
+    // SkyView swaps the Earth map for a sky map. skyPosition caches the last target looked up.
+    let skyRequest = 0, skyPosition = null, skyTimer = null;
+    function skySelected() { return activeTool === 'image' && Boolean(IMAGE_PROFILES[$('#image-source').value]?.sky); }
+    function showSkyPosition() { const visible = $('#image-color-mode').value === 'galex' ? ' · the map shows visible light, as GALEX has none to browse' : ''; $('#sky-status').textContent = `${skyPosition.target} · RA ${skyPosition.ra.toFixed(4)}°, Dec ${skyPosition.dec.toFixed(4)}°${visible}`; }
+    async function updateSkyMap() {
+      const sky = skySelected();
+      $('#earth-picker').classList.toggle('hidden', sky);
+      $('#sky-picker').classList.toggle('hidden', !sky);
+      // Leaflet can't measure a hidden map, so it remeasures when shown again.
+      if (!sky) { map?.invalidateSize(); return; }
+      const form = $('#image-form'), target = form.elements.target.value.trim(), fov = numeric(form, 'fov');
+      if (!target || fov === null || fov <= 0 || fov > 60) return;
+      const request = ++skyRequest;
+      try {
+        let position = skyPosition?.target === target ? skyPosition : null;
+        if (!position) {
+          $('#sky-status').textContent = `Finding ${target}…`;
+          const response = await fetch(`/api/sky-position?target=${encodeURIComponent(target)}`);
+          const data = response.headers.get('Content-Type')?.includes('json') ? await response.json() : {};
+          // A server started before the sky map existed answers with a plain "not found" page.
+          if (!response.ok) throw new Error(data.error || (response.status === 404 ? 'this GUI server is older than the page; restart local_gui.py' : `HTTP ${response.status}`));
+          position = { target, ra: data.ra, dec: data.dec };
+        }
+        // A newer lookup has started, for example from Load settings; it decides what's shown.
+        if (request !== skyRequest) return;
+        skyPosition = position;
+        // Dragging the sky makes its centre the target, as RA,Dec.
+        const onDrag = (ra, dec) => { skyPosition = { target: `${ra.toFixed(4)},${dec.toFixed(4)}`, ra, dec }; form.elements.target.value = skyPosition.target; showSkyPosition(); };
+        await SkyMap.show($('#sky-map'), { ra: position.ra, dec: position.dec, fov, composite: form.elements.color_mode.value, onDrag });
+        if (request === skyRequest) showSkyPosition();
+      } catch (error) {
+        if (request === skyRequest) $('#sky-status').textContent = `Couldn't show ${target}: ${error.message}`;
+      }
+    }
+    // Wait for typing to pause before looking a name up.
+    function scheduleSkyMap() { clearTimeout(skyTimer); skyTimer = setTimeout(updateSkyMap, 600); }
+    function setActiveTool(tool) { activeTool = tool; const image = tool === 'image'; $('#image-tool-card').classList.toggle('hidden', !image); $('#timelapse-tool-card').classList.toggle('hidden', image); $('#show-image').classList.toggle('active', image); $('#show-timelapse').classList.toggle('active', !image); $('#show-image').setAttribute('aria-selected', image); $('#show-timelapse').setAttribute('aria-selected', !image);  if (selectedMapGeometry) scheduleMapPreview(); updateSkyMap(); }
     function logElement(id) { return document.querySelector('[data-log-for="' + id + '"]'); }
-    function scrollJobLog(id) { const log = logElement(id); if (log) log.scrollTop = log.scrollHeight; }
-    function appendJobLine(id, line) { const log = logElement(id); if (!log) return; log.textContent += (log.textContent ? '\n' : '') + line; scrollJobLog(id); }
-    function renderJobs(jobs) { const groups = {inProgress: [], failed: [], completed: []}; jobs.slice().reverse().forEach(job => { if (job.status === 'running' || job.status === 'starting') groups.inProgress.push(job); else if (job.status === 'failed') groups.failed.push(job); else groups.completed.push(job); }); const row = job => { const open = job.id === expandedJob; const lines = (job.lines || []).join('\n'); const stop = job.status === 'running' ? '<button class="danger" data-stop="' + esc(job.id) + '">Stop</button>' : ''; return '<div class="job-entry"><div class="job-row"><span class="job-pill ' + (job.status === 'failed' ? 'failed' : '') + '">' + esc(job.status) + '</span><code>' + esc(job.id) + '</code><span>' + esc(job.tool) + '</span><button class="secondary" data-job="' + esc(job.id) + '" aria-expanded="' + open + '">' + (open ? 'Hide logs' : 'Show logs') + '</button>' + stop + '</div><pre class="job-log ' + (open ? '' : 'hidden') + '" data-log-for="' + esc(job.id) + '">' + (open ? esc(lines) : '') + '</pre></div>'; }; $('#jobs-in-progress').innerHTML = groups.inProgress.length ? groups.inProgress.map(row).join('') : '<p class="hint">No jobs in progress.</p>'; $('#jobs-failed').innerHTML = groups.failed.length ? groups.failed.map(row).join('') : '<p class="hint">No failed jobs.</p>'; $('#jobs-completed').innerHTML = groups.completed.length ? groups.completed.map(row).join('') : '<p class="hint">No completed jobs.</p>'; if (expandedJob) scrollJobLog(expandedJob); document.querySelectorAll('[data-job]').forEach(b => b.onclick = () => toggleJob(b.dataset.job)); document.querySelectorAll('[data-stop]').forEach(b => b.onclick = () => stopJob(b.dataset.stop)); }
-    async function loadJobs() { const data = await fetch('/api/jobs').then(r => r.json()); renderJobs(data.jobs); return data.jobs; }
+    function progressHtml(job) {
+      const progress = job.progress;
+      if (!progress || !progress.total) return '';
+      const done = job.status === 'completed' ? progress.total : Math.min(progress.done, progress.total);
+      const percent = Math.floor(done / progress.total * 100);
+      return '<div class="job-progress"><div class="job-progress-bar' + (job.status === 'failed' ? ' failed' : '') + '" style="width:' + percent + '%"></div></div><span class="job-progress-text">' + done + ' / ' + progress.total + ' parts (' + percent + '%)</span>';
+    }
+    function logIsAtBottom(log) { return log.scrollHeight - log.clientHeight - log.scrollTop <= 2; }
+    function appendJobLine(id, line) { const log = logElement(id); if (!log) return; const followTail = logIsAtBottom(log); log.textContent += (log.textContent ? '\n' : '') + line; if (followTail) log.scrollTop = log.scrollHeight; }
+    function renderJobs(jobs) { const expandedLog = expandedJob ? logElement(expandedJob) : null; const scrollTop = expandedLog ? expandedLog.scrollTop : 0; const followTail = expandedLog ? logIsAtBottom(expandedLog) : true; const groups = {inProgress: [], failed: [], completed: []}; jobs.slice().reverse().forEach(job => { if (job.status === 'running' || job.status === 'starting') groups.inProgress.push(job); else if (job.status === 'failed') groups.failed.push(job); else groups.completed.push(job); }); const row = job => { const open = job.id === expandedJob; const lines = (job.lines || []).join('\n'); const stop = job.status === 'running' ? '<button class="danger" data-stop="' + esc(job.id) + '">Stop</button>' : ''; return '<div class="job-entry"><div class="job-row"><span class="job-pill ' + (job.status === 'failed' ? 'failed' : '') + '">' + esc(job.status) + '</span><code>' + esc(job.id) + '</code><span>' + esc(job.tool) + '</span><button class="secondary" data-job="' + esc(job.id) + '" aria-expanded="' + open + '">' + (open ? 'Hide logs' : 'Show logs') + '</button>' + stop + '</div>' + progressHtml(job) + '<pre class="job-log ' + (open ? '' : 'hidden') + '" data-log-for="' + esc(job.id) + '">' + (open ? esc(lines) : '') + '</pre></div>'; }; $('#jobs-in-progress').innerHTML = groups.inProgress.length ? groups.inProgress.map(row).join('') : '<p class="hint">No jobs in progress.</p>'; $('#jobs-failed').innerHTML = groups.failed.length ? groups.failed.map(row).join('') : '<p class="hint">No failed jobs.</p>'; $('#jobs-completed').innerHTML = groups.completed.length ? groups.completed.map(row).join('') : '<p class="hint">No completed jobs.</p>'; const refreshedLog = expandedJob ? logElement(expandedJob) : null; if (refreshedLog) refreshedLog.scrollTop = followTail ? refreshedLog.scrollHeight : scrollTop; document.querySelectorAll('[data-job]').forEach(b => b.onclick = () => toggleJob(b.dataset.job)); document.querySelectorAll('[data-stop]').forEach(b => b.onclick = () => stopJob(b.dataset.stop)); }
+    function settingsFromTimelapseCommand(job) {
+      const args = job.command || [];
+      const options = {};
+      const read = (flag, count = 1) => {
+        const index = args.indexOf(flag);
+        return index < 0 ? null : args.slice(index + 1, index + 1 + count);
+      };
+      const source = read('--source')?.[0];
+      if (!source) return null;
+      options.source = source === 'sentinel' ? 'sentinel-3' : source;
+      const fields = [
+        ['--start', 'start'], ['--end', 'end'], ['--increment', 'increment'], ['--interval', 'interval'],
+        ['--color-mode', 'color_mode'], ['--downsample', 'downsample'],
+        ['--fps', 'fps'], ['--workers', 'workers'], ['--tile-workers', 'tile_workers'],
+        ['--retries', 'retries'], ['--format', 'format'], ['--span-km', 'span_km'],
+        ['--aspect-ratio', 'aspect_ratio'], ['--width', 'width'], ['--height', 'height'],
+        ['--max-cloud-cover', 'max_cloud_cover'], ['--output', 'output'],
+      ];
+      for (const [flag, name] of fields) {
+        const value = read(flag)?.[0];
+        if (value !== undefined) options[name] = value;
+      }
+      const city = read('--city')?.[0];
+      const coords = read('--coords', 2);
+      const bbox = read('--bbox', 4);
+      if (city) { options.location_mode = 'city'; options.city = city; }
+      else if (coords?.length === 2) {
+        options.location_mode = 'coords';
+        [options.latitude, options.longitude] = coords;
+      } else if (bbox?.length === 4) {
+        options.location_mode = 'bbox';
+        [options.west, options.south, options.east, options.north] = bbox;
+      }
+      return { tool: 'timelapse', options };
+    }
+    function addFailedJobSettings(jobs) { for (const job of jobs) { if (job.status !== 'failed') continue; const settings = job.settings || (job.tool === 'timelapse' ? settingsFromTimelapseCommand(job) : null); if (!settings) continue; const rowButton = [...document.querySelectorAll('#jobs-failed [data-job]')].find(button => button.dataset.job === job.id); const row = rowButton?.closest('.job-row'); if (!row) continue; for (const [label, action] of [['Load settings', applySavedSettings], ['Copy settings', copySettings]]) { const button = document.createElement('button'); button.type = 'button'; button.className = 'secondary'; button.textContent = label; button.onclick = () => action(settings); row.append(button); } } }
+    async function loadJobs() { const data = await fetch('/api/jobs').then(r => r.json()); renderJobs(data.jobs); addFailedJobSettings(data.jobs); return data.jobs; }
     async function toggleJob(id) { if (expandedJob === id) { expandedJob = null; if (stream) { stream.close(); stream = null; } await loadJobs(); return; } if (stream) stream.close(); expandedJob = id; const jobs = await loadJobs(); if (!jobs.some(item => item.id === id)) { expandedJob = null; return; } const log = logElement(id); if (log) log.textContent = ''; stream = new EventSource('/api/jobs/' + id + '/stream'); stream.onmessage = event => { const data = JSON.parse(event.data); appendJobLine(id, data.line); }; stream.addEventListener('done', () => { stream.close(); stream = null; loadJobs(); loadFiles(); }); }
     async function stopJob(id) { await fetch(`/api/jobs/${id}/stop`, {method:'POST'}); loadJobs(); }
     async function submit(tool, form) { $('#status').textContent = 'Starting job...'; const response = await fetch('/api/jobs', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({tool, options:formObject(form)})}); const data = await response.json(); if (!response.ok) { $('#status').textContent = data.error || 'Could not start job'; return; } $('#status').textContent = `Started ${data.id}`; await loadJobs(); toggleJob(data.id); }
-    $('#image-form').onsubmit = e => { e.preventDefault(); submit('image', e.target); }; $('#timelapse-form').onsubmit = e => { e.preventDefault(); submit('timelapse', e.target); }; $('#location-mode').onchange = updateLocationFields; $('#image-location-mode').onchange = updateImageLocationFields; $('#show-image').onclick = () => setActiveTool('image'); $('#show-timelapse').onclick = () => setActiveTool('timelapse'); $('#refresh-files').onclick = loadFiles; $('#refresh-jobs').onclick = loadJobs;
-    ['span_km', 'west', 'south', 'east', 'north', 'format', 'downsample'].forEach(name => { $('#image-form').elements[name]?.addEventListener('input', updateImageLocationFields); $('#timelapse-form').elements[name]?.addEventListener('input', updateLocationFields); });
+    $('#image-form').onsubmit = e => { e.preventDefault(); submit('image', e.target); }; $('#timelapse-form').onsubmit = e => { e.preventDefault(); submit('timelapse', e.target); }; $('#location-mode').onchange = updateLocationFields; $('#image-location-mode').onchange = updateImageLocationFields; $('#show-image').onclick = () => setActiveTool('image'); $('#show-timelapse').onclick = () => setActiveTool('timelapse'); $('#refresh-files').onclick = loadFiles; $('#refresh-jobs').onclick = loadJobs; $('#paste-settings').onclick = () => togglePasteSettings($('#paste-settings-panel').classList.contains('hidden')); $('#cancel-pasted-settings').onclick = () => togglePasteSettings(false); $('#apply-pasted-settings').onclick = applyPastedSettings;
+    ['span_km', 'west', 'south', 'east', 'north', 'format', 'downsample', 'fov', 'color_mode'].forEach(name => { $('#image-form').elements[name]?.addEventListener('input', updateImageLocationFields); $('#timelapse-form').elements[name]?.addEventListener('input', updateLocationFields); });
     document.querySelectorAll('#image-form input, #image-form select, #timelapse-form input, #timelapse-form select').forEach(element => {
       element.addEventListener('input', scheduleMapPreview);
       element.addEventListener('change', scheduleMapPreview);
     });
-    initMap(); $('#image-source').onchange = updateImageFields; $('#timelapse-source').onchange = updateTimelapseFields; loadConfig().then(() => { setActiveTool('image'); updateImageFields(); updateImageLocationFields(); updateTimelapseFields(); return Promise.all([loadFiles(), loadJobs()]); }); setInterval(() => { loadFiles(); loadJobs(); }, 5000);
+    $('#image-form').elements.target.addEventListener('input', scheduleSkyMap);
+    ['fov', 'color_mode'].forEach(name => $('#image-form').elements[name].addEventListener('input', updateSkyMap));
+    $('#room-dpi').addEventListener('input', scheduleRoomDraw);
+    $('#room-download').onclick = downloadRoomPreview;
+    $('#room-close').onclick = () => $('#room-dialog').close();
+    $('#room-dialog').addEventListener('click', event => { if (event.target === event.currentTarget) event.currentTarget.close(); });
+    $('#room-dialog').addEventListener('close', closeRoomPreview);
+    initMap(); $('#image-source').onchange = updateImageFields; $('#timelapse-source').onchange = updateTimelapseFields; loadConfig().then(() => { setActiveTool('image'); updateImageFields(); updateImageLocationFields(); updateTimelapseFields(); return Promise.all([loadFiles(), loadJobs()]); }); setInterval(() => { loadFiles(); loadJobs(); }, 5000); setInterval(() => { if (document.querySelector('#jobs-in-progress .job-entry')) loadJobs(); }, 2000);
   </script>
 </body>
 </html>

@@ -1,8 +1,10 @@
 """Sentinel-2 true colour through the Copernicus Data Space Process API."""
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import datetime as dt
 import math
 import os
+import random
 import time
 import threading
 from io import BytesIO
@@ -12,12 +14,23 @@ import requests
 from PIL import Image, UnidentifiedImageError
 from dotenv import dotenv_values
 
+from utils import progress_add_total, progress_advance
+
 TOKEN_URL = (
     "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/"
     "protocol/openid-connect/token"
 )
 PROCESS_URL = "https://sh.dataspace.copernicus.eu/process/v1"
+CATALOG_URL = "https://sh.dataspace.copernicus.eu/catalog/v1/search"
 TILE_SIZE = 2500
+# Concurrent tile requests per image. CDSE also limits processing units per minute
+# (300 on the free tier, about 12 full tiles), so extra workers mostly wait out 429s.
+TILE_WORKERS = 8
+# 429 responses are expected when tiles run in parallel; wait them out this many times.
+RATE_LIMIT_WAITS = 30
+# Chrome and VS Code (Chromium) can't decode an image whose 4-byte-per-pixel buffer
+# exceeds 2 GiB, so span-sized output is capped here by using coarser pixels.
+MAX_PIXELS = 2 ** 29
 ENV_FILE = Path(__file__).resolve().with_name(".env")
 EVALSCRIPT = """//VERSION=3
 function setup() {
@@ -55,9 +68,14 @@ def request_region(args):
             ratio = 16 / 9
         if not math.isfinite(ratio) or ratio <= 0:
             raise ValueError("--aspect-ratio must be a positive finite ratio")
-        # Preserve native detail as the area grows; only round to whole pixels.
+        # One pixel per 10 m, Sentinel-2's native true-colour resolution: finer pixels
+        # would only repeat each measurement. Only round to whole pixels.
         width = max(1, round(args.span_km * 100))
         height = max(1, round(width / ratio))
+        if width * height > MAX_PIXELS:
+            # Same area and shape with coarser pixels, so the result stays viewable.
+            width = math.floor(math.sqrt(MAX_PIXELS * ratio))
+            height = max(1, math.floor(width / ratio))
     else:
         if ratio is not None:
             raise ValueError("--aspect-ratio requires --span-km")
@@ -65,8 +83,6 @@ def request_region(args):
         height = args.height if args.height is not None else round(width * 9 / 16)
         if args.width is None and args.height is not None:
             width = round(height * 16 / 9)
-    if min(width, height) < 1 or max(width, height) > 16384:
-        raise ValueError("Sentinel-2 image dimensions must be between 1 and 16384 pixels; reduce --span-km or adjust the aspect ratio")
     lat, lon = args.latitude, args.longitude
     if not (math.isfinite(lat) and -80 <= lat <= 84):
         raise ValueError("Sentinel-2 latitude must be between -80 and 84")
@@ -103,23 +119,46 @@ class AuthenticationError(RuntimeError):
 
 
 def post(session, url, attempts=3, **kwargs):
-    """Retry transient failures without exposing credentials in error output."""
-    for attempt in range(attempts):
+    """Retry transient failures without exposing credentials in error output.
+
+    Rate-limit (429) responses wait for the server's Retry-After instead of using
+    up attempts, so parallel requests slow down rather than fail.
+    """
+    attempt = waits = 0
+    while True:
         try:
             response = session.post(url, timeout=(15, 120), **kwargs)
         except requests.RequestException:
-            if attempt == attempts - 1:
-                raise RuntimeError(f"Could not connect to Copernicus Data Space after {attempts} attempts") from None
+            status = None
         else:
             if response.ok:
                 return response
             status = response.status_code
+            retry_after = response.headers.get("Retry-After")
             response.close()
-            if status not in (429, 500, 502, 503, 504) or attempt == attempts - 1:
-                hint = "Check your CDSE OAuth credentials." if status in (401, 403) else "Check your request and CDSE account quota."
-                error_type = AuthenticationError if status in (401, 403) else RuntimeError
-                raise error_type(f"Copernicus Data Space returned HTTP {status}. {hint}")
-        time.sleep(2 ** attempt)
+            if status == 429 and waits < RATE_LIMIT_WAITS:
+                waits += 1
+                time.sleep(rate_limit_delay(retry_after, waits))
+                continue
+        attempt += 1
+        if status is None:
+            if attempt == attempts:
+                raise RuntimeError(f"Could not connect to Copernicus Data Space after {attempts} attempts")
+        elif status not in (429, 500, 502, 503, 504) or attempt == attempts:
+            hint = "Check your CDSE OAuth credentials." if status in (401, 403) else "Check your request and CDSE account quota."
+            error_type = AuthenticationError if status in (401, 403) else RuntimeError
+            raise error_type(f"Copernicus Data Space returned HTTP {status}. {hint}")
+        time.sleep(2 ** (attempt - 1))
+
+
+def rate_limit_delay(retry_after, waits):
+    """Seconds to wait after a 429; Sentinel Hub's Retry-After is in milliseconds."""
+    try:
+        delay = max(0.0, float(retry_after) / 1000)
+    except (TypeError, ValueError):
+        delay = min(60, 2 ** waits)
+    # Jitter keeps parallel workers from retrying in lockstep.
+    return delay + random.uniform(0, 1)
 
 
 class TokenProvider:
@@ -150,61 +189,118 @@ class TokenProvider:
             return self.token
 
 
-def fetch_rgba(bbox, size, interval, max_cloud_cover=100, attempts=3, provider=None):
-    """Download tiled observations, retaining transparent gaps and empty days."""
+def acquisition_dates(bbox, start, end, max_cloud_cover=100, provider=None):
+    """Return UTC dates with a Sentinel-2 L2A scene over bbox that passes the cloud filter.
+
+    Process API requests are charged in full even when no scene exists and the
+    image comes back empty, so callers can skip those dates. The catalog uses the
+    same tile-level cloud metadata as the Process API's maxCloudCoverage.
+    """
     provider = provider or TokenProvider()
-    width, height = size
-    image = Image.new("RGBA", size)
-    west, south, east, north = bbox
+    body = {
+        "bbox": list(bbox), "collections": ["sentinel-2-l2a"],
+        "datetime": f"{start}T00:00:00Z/{end}T23:59:59Z",
+        "fields": {"include": ["properties.datetime"],
+                   "exclude": ["assets", "links", "geometry", "bbox"]},
+        "limit": 100,
+    }
+    if max_cloud_cover < 100:
+        body.update({"filter": f"eo:cloud_cover <= {max_cloud_cover}", "filter-lang": "cql2-text"})
+    dates = set()
     with requests.Session() as session:
-        for y in range(0, height, TILE_SIZE):
-            for x in range(0, width, TILE_SIZE):
-                tw, th = min(TILE_SIZE, width - x), min(TILE_SIZE, height - y)
-                tile_bbox = [
-                    west + (east - west) * x / width,
-                    north - (north - south) * (y + th) / height,
-                    west + (east - west) * (x + tw) / width,
-                    north - (north - south) * y / height,
-                ]
-                payload = {
-                    "input": {
-                        "bounds": {"bbox": tile_bbox, "properties": {
-                            "crs": "http://www.opengis.net/def/crs/OGC/1.3/CRS84"}},
-                        "data": [{"type": "sentinel-2-l2a", "dataFilter": {
-                            "timeRange": interval, "maxCloudCoverage": max_cloud_cover,
-                            "mosaickingOrder": "leastCC"}}],
-                    },
-                    "output": {"width": tw, "height": th, "responses": [{
-                        "identifier": "default", "format": {"type": "image/png"}}]},
-                    "evalscript": EVALSCRIPT,
-                }
-                for attempt in range(attempts):
-                    try:
-                        session.headers.update({"Authorization": f"Bearer {provider.get(session)}"})
-                        with post(session, PROCESS_URL, attempts=1, json=payload) as response:
-                            with Image.open(BytesIO(response.content)) as tile:
-                                tile.verify()
-                            with Image.open(BytesIO(response.content)) as tile:
-                                tile.load()
-                                if tile.format != "PNG" or tile.size != (tw, th) or tile.mode != "RGBA":
-                                    raise RuntimeError("Copernicus returned an unexpected image format or size")
-                                image.paste(tile, (x, y))
-                        break
-                    except AuthenticationError:
-                        raise
-                    except (RuntimeError, OSError, SyntaxError, ValueError) as error:
-                        if attempt == attempts - 1:
-                            raise RuntimeError(f"Sentinel-2 tile failed after {attempts} attempts: {error}") from None
-                        time.sleep(2 ** attempt)
+        while True:
+            session.headers.update({"Authorization": f"Bearer {provider.get(session)}"})
+            with post(session, CATALOG_URL, json=body) as response:
+                page = response.json()
+            dates.update(dt.date.fromisoformat(item["properties"]["datetime"][:10])
+                         for item in page["features"])
+            next_token = page.get("context", {}).get("next")
+            if next_token is None:
+                return dates
+            body["next"] = next_token
+
+
+def fetch_tile(payload, size, attempts, provider):
+    """Download and decode one Process API tile, retrying failed or invalid responses."""
+    # Each tile has its own session: requests.Session is not shared between threads.
+    with requests.Session() as session:
+        for attempt in range(attempts):
+            try:
+                session.headers.update({"Authorization": f"Bearer {provider.get(session)}"})
+                with post(session, PROCESS_URL, attempts=1, json=payload) as response:
+                    with Image.open(BytesIO(response.content)) as tile:
+                        tile.verify()
+                    tile = Image.open(BytesIO(response.content))
+                    tile.load()
+                    if tile.format != "PNG" or tile.size != size or tile.mode != "RGBA":
+                        tile.close()
+                        raise RuntimeError("Copernicus returned an unexpected image format or size")
+                    return tile
+            except AuthenticationError:
+                raise
+            except (RuntimeError, OSError, SyntaxError, ValueError) as error:
+                if attempt == attempts - 1:
+                    raise RuntimeError(f"Sentinel-2 tile failed after {attempts} attempts: {error}") from None
+                time.sleep(2 ** attempt)
+
+
+def fetch_rgba(bbox, size, interval, max_cloud_cover=100, attempts=3, provider=None, workers=None):
+    """Download tiled observations concurrently, retaining transparent gaps and empty days."""
+    provider = provider or TokenProvider()
+    workers = workers or TILE_WORKERS
+    width, height = size
+    west, south, east, north = bbox
+    tiles = []
+    for y in range(0, height, TILE_SIZE):
+        for x in range(0, width, TILE_SIZE):
+            tw, th = min(TILE_SIZE, width - x), min(TILE_SIZE, height - y)
+            tile_bbox = [
+                west + (east - west) * x / width,
+                north - (north - south) * (y + th) / height,
+                west + (east - west) * (x + tw) / width,
+                north - (north - south) * y / height,
+            ]
+            payload = {
+                "input": {
+                    "bounds": {"bbox": tile_bbox, "properties": {
+                        "crs": "http://www.opengis.net/def/crs/OGC/1.3/CRS84"}},
+                    "data": [{"type": "sentinel-2-l2a", "dataFilter": {
+                        "timeRange": interval, "maxCloudCoverage": max_cloud_cover,
+                        "mosaickingOrder": "leastCC"}}],
+                },
+                "output": {"width": tw, "height": th, "responses": [{
+                    "identifier": "default", "format": {"type": "image/png"}}]},
+                "evalscript": EVALSCRIPT,
+            }
+            tiles.append(((x, y), (tw, th), payload))
+    progress_add_total(len(tiles))
+    image = Image.new("RGBA", size)
+    executor = ThreadPoolExecutor(max_workers=min(workers, len(tiles)))
+    try:
+        futures = {executor.submit(fetch_tile, payload, tile_size, attempts, provider): origin
+                   for origin, tile_size, payload in tiles}
+        # Paste in completion order; each tile owns a fixed rectangle.
+        for future in as_completed(futures):
+            tile = future.result()
+            image.paste(tile, futures[future])
+            tile.close()
+            progress_advance()
+    finally:
+        # On failure drop queued tiles; requests already running finish first.
+        executor.shutdown(wait=True, cancel_futures=True)
     return image
 
 
 def fetch_image(args):
     bbox, size = request_region(args)
     interval = date_range(args)
-    print(f"Sentinel-2 output: {size[0]} x {size[1]} pixels")
+    if args.span_km is not None:
+        print(f"Sentinel-2 output: {size[0]} x {size[1]} pixels ({args.span_km * 1000 / size[0]:.1f} m/pixel)")
+    else:
+        print(f"Sentinel-2 output: {size[0]} x {size[1]} pixels")
     print(f"Fetching Sentinel-2 imagery: {interval['from']} to {interval['to']}")
-    image = fetch_rgba(bbox, size, interval, args.max_cloud_cover)
+    image = fetch_rgba(bbox, size, interval, args.max_cloud_cover,
+                       workers=getattr(args, "tile_workers", None))
     alpha = image.getchannel("A")
     if not alpha.getbbox():
         raise RuntimeError("No Sentinel-2 imagery matched. Increase --lookback-days or --max-cloud-cover, or choose another location/date.")

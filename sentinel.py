@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from utils import download
+from utils import download, progress_add_total, progress_advance, progress_plan
 
 
 def bounding_box(latitude_in_deg, longitude_in_deg, width_in_km, height_in_km):
@@ -120,12 +120,14 @@ def combine_url(args, satellite, time, requested_bbox=None, dimensions=None):
 def fetch_tiled(args, satellite, time):
     """Download one Sentinel-3 date, staging tiles on disk before stitching."""
     tiles = list(tile_geometry(args))
+    progress_add_total(len(tiles))
     if len(tiles) == 1:
         url = combine_url(args, satellite, time)
         print(f"Downloading Image from {time}...\nwith URl:   {url}")
         image = download(url)
         if image is None:
             raise RuntimeError(f"No image returned for {time}")
+        progress_advance()
         return image
 
     from multiprocessing.pool import ThreadPool as Pool
@@ -164,6 +166,7 @@ def fetch_tiled(args, satellite, time):
                 image.save(tile_path, format="PNG")
             finally:
                 image.close()
+            progress_advance()
             return position, dimensions, tile_path
 
         with Pool(min(len(tiles), 4)) as pool:
@@ -229,6 +232,7 @@ def fetch_image(args):
         )
         return fetch_tiled(args, "copernicus:daily_sentinel3ab_olci_l1_rgb_fulres", time)
 
+    progress_plan(len(offsets) * sum(1 for _ in tile_geometry(args)))
     with Pool(len(offsets)) as pool:
         imgs = pool.map(download_func, offsets)
 

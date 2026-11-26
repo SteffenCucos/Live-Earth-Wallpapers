@@ -164,8 +164,8 @@ class TimelapseTests(unittest.TestCase):
                 '--width', '64', '--height', '64', '--output', directory,
             ])
             original_download = timelapse.download_to_file
-            def corrupt_once(args, day, daily_dir, force=False):
-                result = original_download(args, day, daily_dir, force=force)
+            def corrupt_once(args, day, daily_dir, force=False, **kwargs):
+                result = original_download(args, day, daily_dir, force=force, **kwargs)
                 if not force:
                     result[0].write_bytes(b'truncated PNG')
                 return result
@@ -209,6 +209,55 @@ class TimelapseTests(unittest.TestCase):
                 timelapse.generate(args)
                 self.assertEqual(network.call_count, 1)
                 self.assertTrue(network.call_args.args[1]['TIME'].startswith('2025-06-06'))
+
+    def test_increment_periods_step_from_start(self):
+        d = dt.date
+        self.assertEqual(timelapse.increment_periods(d(2026, 1, 1), d(2026, 1, 3), 'day'),
+                         [(d(2026, 1, 1), d(2026, 1, 1)), (d(2026, 1, 2), d(2026, 1, 2)),
+                          (d(2026, 1, 3), d(2026, 1, 3))])
+        self.assertEqual(timelapse.increment_periods(d(2026, 1, 1), d(2026, 1, 10), 'week'),
+                         [(d(2026, 1, 1), d(2026, 1, 7)), (d(2026, 1, 8), d(2026, 1, 10))])
+        # Month steps clamp to short months without drifting off the start day.
+        self.assertEqual(timelapse.increment_periods(d(2026, 1, 31), d(2026, 4, 2), 'month'),
+                         [(d(2026, 1, 31), d(2026, 2, 27)), (d(2026, 2, 28), d(2026, 3, 30)),
+                          (d(2026, 3, 31), d(2026, 4, 2))])
+
+    def test_weekly_increment_composites_every_day_into_period_frames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = timelapse.parse_args([
+                '--city', 'Madrid', '--start', '2026-01-01', '--end', '2026-01-10',
+                '--increment', 'week', '--width', '64', '--height', '64', '--output', directory,
+            ])
+            def download(session, params, size, **kwargs):
+                image = Image.new('RGBA', size)
+                day = params['TIME'][:10]
+                if day == '2026-01-03':
+                    image.paste((200, 20, 30, 255), (0, 0, 32, 64))
+                if day == '2026-01-07':
+                    image.paste((10, 180, 40, 255), (32, 0, 64, 64))
+                return image, 'https://example.test/image'
+            with patch.object(timelapse, 'download_day', side_effect=download) as network, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                animation = timelapse.generate(args)
+            self.assertEqual(network.call_count, 10)
+            output = Path(directory)
+            self.assertEqual(sorted(path.name for path in (output / 'frames').glob('*.png')),
+                             ['2026-01-01_2026-01-07.png', '2026-01-08_2026-01-10.png'])
+            with Image.open(output / 'frames/2026-01-01_2026-01-07.png') as frame:
+                self.assertEqual(frame.getpixel((10, 10)), (200, 20, 30, 255))
+                self.assertEqual(frame.getpixel((50, 10)), (10, 180, 40, 255))
+            with Image.open(animation) as gif:
+                self.assertEqual(gif.n_frames, 2)
+            manifest = json.loads((output / 'manifest.json').read_text())
+            self.assertEqual(manifest['increment'], 'week')
+            self.assertEqual(manifest['format'], 'gif')
+            self.assertEqual(manifest['output'], str(output.resolve()))
+            self.assertEqual(len(manifest['days']), 10)
+            with patch.object(timelapse, 'download_day') as network, patch.object(timelapse, 'save_frame') as save, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                timelapse.generate(args)
+                network.assert_not_called()
+                save.assert_not_called()
 
     def test_http_500_attempt_limit(self):
         session = Mock()

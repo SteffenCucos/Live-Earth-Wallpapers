@@ -16,6 +16,7 @@ import math
 import mimetypes
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import threading
@@ -24,10 +25,12 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PIL import Image
 from types import SimpleNamespace
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from cities import CITY_COORDS
 from full_disks import FULL_DISK_PROFILES
+import room_preview
+import skyview
 
 
 ROOT = Path(__file__).resolve().parent
@@ -41,6 +44,13 @@ ARTIFACT_EXTENSIONS = {
 GUI_OUTPUT_ROOTS = (ROOT / "gui_outputs" / "image", ROOT / "gui_outputs" / "timelapse")
 THUMBNAIL_SUFFIX = ".thumbnail.jpg"
 THUMBNAIL_SIZE = (480, 270)
+PROGRESS_PATTERN = re.compile(r"@@PROGRESS (\d+) (\d+)")
+WALL_ART_SUFFIX = ".wallart.jpg"
+# Long side of the copy the browser draws in the "Preview on wall" popup: more than
+# the print ever covers on its 3000-pixel canvas.
+WALL_ART_SIZE = 3000
+WALL_ART_EXTENSIONS = {".jpeg", ".jpg", ".png", ".webp", ".tif", ".tiff"}
+WALL_ART_LOCK = threading.Lock()
 
 TOOLS = {
     "image": {
@@ -51,6 +61,7 @@ TOOLS = {
             "span_km": "38.4", "aspect_ratio": "16:9", "width": "3840",
             "height": "2160", "lookback_days": "30", "max_cloud_cover": "20",
             "saturation": "1", "brightness": "1", "directory": "gui_outputs/image",
+            "target": skyview.DEFAULT_TARGET, "fov": str(skyview.DEFAULT_FOV),
         },
     },
     "timelapse": {
@@ -59,23 +70,25 @@ TOOLS = {
         "defaults": {
             "source": "sentinel-2", "location_mode": "coords", "latitude": "31.422",
             "longitude": "34.366", "span_km": "38.4", "aspect_ratio": "16:9",
-            "start": "2026-01-01", "end": "2026-01-07", "width": "3840",
+            "start": "2026-01-01", "end": "2026-01-07", "increment": "day", "width": "3840",
             "height": "2160", "fps": "2", "workers": "2", "retries": "3",
-            "max_cloud_cover": "100", "interval": "1h", "color_mode": "natural_color", "downsample": "1", "format": "mp4", "output": "gui_outputs/timelapse",
+            "max_cloud_cover": "100", "interval": "1h", "color_mode": "natural_color", "downsample": "1", "workers": "2", "tile_workers": "8", "format": "mp4", "output": "gui_outputs/timelapse",
         },
     },
 }
 
 
 class Job:
-    def __init__(self, job_id: str, tool: str, command: list[str]):
+    def __init__(self, job_id: str, tool: str, command: list[str], options: dict):
         self.id = job_id
         self.tool = tool
         self.command = command
+        self.options = dict(options)
         self.started = dt.datetime.now(dt.timezone.utc).isoformat()
         self.finished: str | None = None
         self.status = "starting"
         self.returncode: int | None = None
+        self.progress: tuple[int, int] | None = None
         self.lines: list[str] = []
         self.condition = threading.Condition()
         self.process: subprocess.Popen[str] | None = None
@@ -87,11 +100,15 @@ class Job:
             self.condition.notify_all()
 
     def as_dict(self) -> dict:
-        return {
+        result = {
             "id": self.id, "tool": self.tool, "command": self.command,
             "started": self.started, "finished": self.finished, "status": self.status,
             "returncode": self.returncode, "lines": self.lines[-500:],
+            "progress": {"done": self.progress[0], "total": self.progress[1]} if self.progress else None,
         }
+        if self.status == "failed":
+            result["settings"] = {"tool": self.tool, "options": self.options}
+        return result
 
 
 JOBS: dict[str, Job] = {}
@@ -141,6 +158,14 @@ def parse_bbox(options: dict) -> tuple[float, float, float, float] | None:
 
 def derive_resolution(options: dict, source: str, bbox: tuple[float, float, float, float] | None = None, tool: str = "image") -> tuple[int, int, str]:
     """Derive native dimensions and aspect from span or an exact bbox."""
+    if source == "skyview":
+        try:
+            fov = float(value(options, "fov") or skyview.DEFAULT_FOV)
+        except ValueError:
+            raise ValueError("Field of view must be a number") from None
+        width_px, height_px = skyview.request_size(SimpleNamespace(
+            colorMode=value(options, "color_mode") or None, fov=fov, width=None, height=None, aspect_ratio=None))
+        return width_px, height_px, "16:9"
     if source not in {"sentinel-2", "sentinel-3"}:
         profile = FULL_DISK_PROFILES.get(source)
         if profile:
@@ -200,7 +225,7 @@ def build_command(tool: str, options: dict) -> list[str]:
 
     if tool == "image":
         source = value(options, "source") or "sentinel-2"
-        allowed_sources = {"goes-18", "goes-19", "himawari", "meteosat-9", "meteosat-11", "sentinel-2", "sentinel-3", "sdo"}
+        allowed_sources = {"goes-18", "goes-19", "himawari", "meteosat-9", "meteosat-11", "sentinel-2", "sentinel-3", "sdo", "skyview"}
         if source not in allowed_sources:
             raise ValueError("Unknown image source")
         args = [sys.executable, "-u", TOOLS[tool]["script"], "--source", source]
@@ -233,6 +258,9 @@ def build_command(tool: str, options: dict) -> list[str]:
             else:
                 raise ValueError("Provide a city or both latitude and longitude")
         width, height, aspect = derive_resolution(options, source, bbox)
+        if source == "skyview":
+            add_arg(args, "--target", value(options, "target") or skyview.DEFAULT_TARGET)
+            add_arg(args, "--fov", value(options, "fov") or str(skyview.DEFAULT_FOV))
         if source == "sentinel-2":
             add_arg(args, "--span-km", f"{width * 0.01:.6f}")
             add_arg(args, "--aspect-ratio", aspect)
@@ -243,6 +271,8 @@ def build_command(tool: str, options: dict) -> list[str]:
         if profile:
             factor = int(value(options, "downsample") or "1")
             zoom = str(max(0, profile["max_zoom"] - int(math.log2(factor))))
+        elif source == "skyview":
+            zoom = ""
         else:
             zoom = value(options, "zoom_level") or ("0" if source == "sentinel-3" else "")
         add_arg(args, "--zoomLevel", zoom)
@@ -265,6 +295,8 @@ def build_command(tool: str, options: dict) -> list[str]:
         for key, flag in (("start", "--start"), ("end", "--end"),
                           ("interval", "--interval"), ("color_mode", "--color-mode"),
                           ("downsample", "--downsample"), ("fps", "--fps"),
+                          ("workers", "--workers"),
+                          ("tile_workers", "--tile-workers"),
                           ("format", "--format")):
             add_arg(args, flag, value(options, key))
         output = safe_path(value(options, "output"), "gui_outputs/timelapse")
@@ -299,6 +331,7 @@ def build_command(tool: str, options: dict) -> list[str]:
         if source == "sentinel-2":
             add_arg(args, "--aspect-ratio", aspect)
     for key, flag in (("start", "--start"), ("end", "--end"),
+                      ("increment", "--increment"),
                       ("fps", "--fps"), ("workers", "--workers"),
                       ("retries", "--retries"), ("format", "--format")):
         add_arg(args, flag, value(options, key))
@@ -318,13 +351,49 @@ def command_path(command: list[str], flag: str) -> Path | None:
         return None
 
 
+def job_output_folder(tool: str, command: list[str]) -> Path | None:
+    """Where a job writes: an image job's --directory, a timelapse's --output."""
+    folder = command_path(command, "--directory" if tool == "image" else "--output")
+    return folder.resolve() if folder else None
+
+
 def job_output_path(job: Job) -> Path | None:
     if job.tool == "image":
         directory = command_path(job.command, "--directory")
         return directory / "backgroundImage.png" if directory else None
     output = command_path(job.command, "--output")
     format_name = command_path(job.command, "--format")
-    return output / f"coverage.{format_name}" if output and format_name else None
+    stem = "timelapse" if "full_disk_timelapse.py" in job.command else "coverage"
+    return output / f"{stem}.{format_name}" if output and format_name else None
+
+
+def job_metadata_path(job: Job) -> Path | None:
+    image = job_output_path(job)
+    return image.with_suffix(image.suffix + ".json") if image else None
+
+
+def write_job_metadata(job: Job) -> Path | None:
+    if job.tool != "image":
+        return None
+    image = job_output_path(job)
+    metadata_path = job_metadata_path(job)
+    if image is None or metadata_path is None or not image.is_file():
+        return None
+    metadata = {
+        "schema_version": 1,
+        "tool": job.tool,
+        "options": job.options,
+        "command": job.command,
+        "image": image.name,
+        "created": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }
+    temporary = metadata_path.with_suffix(metadata_path.suffix + ".part")
+    try:
+        temporary.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        temporary.replace(metadata_path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return metadata_path
 
 
 def thumbnail_path(source: Path) -> Path:
@@ -359,6 +428,41 @@ def create_thumbnail(source: Path) -> Path:
     return destination
 
 
+def wall_art_path(source: Path) -> Path:
+    return source.with_name(source.stem + WALL_ART_SUFFIX)
+
+
+def wall_art(relative: str) -> dict:
+    """Return where to load a browser-sized copy of a project image, and the image's full size.
+
+    The copy is saved beside the image, like its thumbnail, so only the first preview
+    of a render waits for it to be decoded; it is remade when the image changes.
+    """
+    try:
+        source = (ROOT / relative).resolve()
+        source.relative_to(ROOT)
+    except (OSError, ValueError):
+        raise FileNotFoundError(relative) from None
+    if source.suffix.lower() not in WALL_ART_EXTENSIONS or not source.is_file():
+        raise FileNotFoundError(relative)
+    copy = wall_art_path(source)
+    with WALL_ART_LOCK:
+        if not copy.is_file() or copy.stat().st_mtime_ns < source.stat().st_mtime_ns:
+            art, _ = room_preview.load_art(source, WALL_ART_SIZE)
+            temporary = copy.with_name(copy.name + ".part")
+            try:
+                art.save(temporary, format="JPEG", quality=92)
+                temporary.replace(copy)
+            finally:
+                temporary.unlink(missing_ok=True)
+                art.close()
+    with Image.open(source) as image:
+        width, height = image.size
+    # The version changes the address when the copy is remade, so browsers don't reuse a stale one.
+    url = "/files/" + copy.relative_to(ROOT).as_posix() + f"?v={copy.stat().st_mtime_ns}"
+    return {"url": url, "width": width, "height": height}
+
+
 def create_job_thumbnail(job: Job) -> None:
     source = job_output_path(job)
     if source is None or not source.is_file():
@@ -376,20 +480,20 @@ def preview_dimensions(width: int, height: int) -> tuple[int, int]:
 
 
 
-def preview_request(options: dict, tool: str) -> tuple[str, SimpleNamespace]:
-    """Build a Sentinel-3 request for the final image's selected footprint."""
+def render_footprint(options: dict, tool: str) -> SimpleNamespace:
+    """Return the west/south/east/north area the final command will render."""
     if not isinstance(options, dict):
         raise ValueError("options must be an object")
     if tool not in {"image", "timelapse"}:
         raise ValueError("Unknown preview tool")
-    final_source = value(options, "source") or "sentinel-2"
-    if final_source not in {"sentinel-2", "sentinel-3"}:
-        raise ValueError("Area previews require a regional image source")
+    source = value(options, "source") or "sentinel-2"
+    if source not in {"sentinel-2", "sentinel-3"}:
+        raise ValueError("Map areas require a regional image source")
 
     mode = value(options, "location_mode") or "coords"
     bbox = parse_bbox(options) if mode == "bbox" else None
     if mode == "bbox" and bbox is None:
-        raise ValueError("Provide a bounding box before requesting a preview")
+        raise ValueError("Provide west, south, east, and north for a bounding box")
     if mode not in {"coords", "bbox"}:
         raise ValueError("Pick a center point or bounding box on the map first")
 
@@ -404,33 +508,39 @@ def preview_request(options: dict, tool: str) -> tuple[str, SimpleNamespace]:
         if not (math.isfinite(latitude) and math.isfinite(longitude)):
             raise ValueError("Center coordinates must be finite")
 
-    native_width, native_height, _ = derive_resolution(options, final_source, bbox, tool=tool)
-    width, height = preview_dimensions(native_width, native_height)
-
-    if final_source == "sentinel-2":
-        # The final Sentinel-2 command turns a selected box into a centered
-        # span. Compute that footprint directly so a Sentinel-3 preview is
-        # still available when the S2 output would exceed its pixel limit.
-        span_km = native_width * 0.01
-        half_lat = math.degrees(
-            span_km * 1000 * native_height / native_width / 2 / 6378137
-        )
-        half_lon = math.degrees(
-            span_km * 1000 / 2 / 6378137 / math.cos(math.radians(latitude))
-        )
-        preview_bbox = (
-            longitude - half_lon, latitude - half_lat,
-            longitude + half_lon, latitude + half_lat,
-        )
-    elif bbox is not None:
-        preview_bbox = bbox
+    width, height, _ = derive_resolution(options, source, bbox, tool=tool)
+    area = SimpleNamespace(
+        bbox=bbox, latitude=latitude, longitude=longitude, width=width, height=height,
+    )
+    # Mirror build_command: only Sentinel-2 images turn a box into a centered span.
+    if bbox is not None and not (source == "sentinel-2" and tool == "image"):
+        return area
+    if tool == "timelapse":
+        # Timelapses pass the typed span; images pass one derived from the width.
+        span_km = float(value(options, "span_km") or ("38.4" if source == "sentinel-2" else "300"))
+    else:
+        span_km = width * (0.01 if source == "sentinel-2" else 0.3)
+    if source == "sentinel-2":
+        import sentinel2
+        region, _ = sentinel2.request_region(SimpleNamespace(
+            latitude=latitude, longitude=longitude, width=None, height=None,
+            span_km=span_km, aspect_ratio=width / height if bbox else 16 / 9,
+            zoomLevel=3,
+        ))
+        area.bbox = tuple(region)
     else:
         import sentinel
-        footprint_args = SimpleNamespace(
-            bbox=None, latitude=latitude, longitude=longitude,
-            width=native_width, height=native_height,
-        )
-        preview_bbox, _ = sentinel.request_geometry(footprint_args)
+        south, west, north, east = map(float, sentinel.bounding_box(
+            latitude, longitude, span_km / 2, span_km * height / width / 2,
+        ).split(","))
+        area.bbox = (west, south, east, north)
+    return area
+
+
+def preview_request(options: dict, tool: str) -> tuple[str, SimpleNamespace]:
+    """Build a Sentinel-3 request for the final image's rendered footprint."""
+    area = render_footprint(options, tool)
+    width, height = preview_dimensions(area.width, area.height)
 
     date = value(options, "date") or None
     if tool == "timelapse":
@@ -438,7 +548,7 @@ def preview_request(options: dict, tool: str) -> tuple[str, SimpleNamespace]:
     if not date:
         date = dt.datetime.now(dt.timezone.utc).date().isoformat()
     args = SimpleNamespace(
-        bbox=preview_bbox, latitude=latitude, longitude=longitude,
+        bbox=area.bbox, latitude=area.latitude, longitude=area.longitude,
         zoomLevel=0, width=width, height=height, date=date,
         preview_dimensions=(width, height),
     )
@@ -461,19 +571,33 @@ def run_job(job: Job) -> None:
         job.process = subprocess.Popen(
             job.command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", bufsize=1,
+            env={**os.environ, "LIVE_EARTH_PROGRESS": "1"},
         )
         job.status = "running"
         job.log("$ " + " ".join(job.command[1:]))
         assert job.process.stdout is not None
         for line in job.process.stdout:
+            markers = PROGRESS_PATTERN.findall(line)
+            if markers:
+                done, total = markers[-1]
+                job.progress = (int(done), int(total))
+                line = PROGRESS_PATTERN.sub("", line)
+                if not line.strip():
+                    continue
             job.log(line)
         job.returncode = job.process.wait()
-        job.status = "completed" if job.returncode == 0 else "failed"
-        if job.status == "completed":
-            try:
-                create_job_thumbnail(job)
-            except Exception as error:
-                job.log(f"Thumbnail generation failed: {error}")
+        status = "completed" if job.returncode == 0 else "failed"
+        if status == "completed":
+            # Report success only once the GUI can restore and preview the output.
+            for step, action in (("Settings metadata save", write_job_metadata),
+                                 ("Thumbnail generation", create_job_thumbnail)):
+                try:
+                    action(job)
+                except Exception as error:
+                    status = "failed"
+                    job.log(f"{step} failed: {error}")
+                    break
+        job.status = status
     except Exception as error:  # process startup and unexpected stream errors
         job.returncode = -1
         job.status = "failed"
@@ -495,7 +619,7 @@ def artifact_index() -> dict:
             for filename in filenames:
                 path = Path(base) / filename
                 if (path.suffix.lower() not in ARTIFACT_EXTENSIONS
-                        or path.name.endswith(THUMBNAIL_SUFFIX)):
+                        or path.name.endswith((THUMBNAIL_SUFFIX, WALL_ART_SUFFIX))):
                     continue
                 relative = path.relative_to(ROOT).as_posix()
                 stat = path.stat()
@@ -506,6 +630,20 @@ def artifact_index() -> dict:
                     "size": stat.st_size, "modified": dt.datetime.fromtimestamp(
                         stat.st_mtime, dt.timezone.utc).isoformat(),
                 }
+                metadata_path = path.with_suffix(path.suffix + ".json")
+                if path.suffix.lower() not in {".mp4", ".gif"} and metadata_path.is_file():
+                    try:
+                        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+                        if (isinstance(metadata, dict)
+                            and metadata.get("schema_version") == 1
+                                and metadata.get("tool") == "image"
+                                and isinstance(metadata.get("options"), dict)):
+                            item["settings"] = {
+                                "tool": metadata["tool"], "options": metadata["options"],
+                            }
+                            item["metadata_url"] = "/files/" + metadata_path.relative_to(ROOT).as_posix()
+                    except (OSError, ValueError):
+                        pass
                 if preview.is_file():
                     item["thumbnail_url"] = "/files/" + preview.relative_to(ROOT).as_posix()
                 files.append(item)
@@ -577,6 +715,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"tools": TOOLS, "cities": sorted(CITY_COORDS)})
         if path == "/api/files":
             return self.send_json(artifact_index())
+        if path == "/api/sky-position":
+            target = parse_qs(parsed.query).get("target", [""])[0].strip()
+            if not target:
+                return self.send_json({"error": "Enter an object name or RA,Dec"}, HTTPStatus.BAD_REQUEST)
+            try:
+                ra, dec = skyview.resolve(target)
+            except ValueError as error:
+                return self.send_json({"error": str(error)}, HTTPStatus.NOT_FOUND)
+            except (OSError, RuntimeError) as error:
+                return self.send_json({"error": str(error)}, HTTPStatus.BAD_GATEWAY)
+            return self.send_json({"ra": ra, "dec": dec})
+        if path == "/api/wall-art":
+            try:
+                art = wall_art(parse_qs(parsed.query).get("path", [""])[0])
+            except FileNotFoundError:
+                return self.send_json({"error": "Image not found"}, HTTPStatus.NOT_FOUND)
+            except OSError as error:
+                return self.send_json({"error": f"Could not read image: {error}"}, HTTPStatus.UNPROCESSABLE_ENTITY)
+            return self.send_json(art)
         if path == "/api/jobs":
             with JOBS_LOCK:
                 return self.send_json({"jobs": [job.as_dict() for job in JOBS.values()]})
@@ -610,12 +767,23 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/jobs":
             try:
                 tool = body.get("tool")
-                command = build_command(tool, body.get("options", {}))
+                options = body.get("options", {})
+                command = build_command(tool, options)
             except (AttributeError, ValueError, OSError) as error:
                 return self.send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
-            job = Job(uuid.uuid4().hex[:12], tool, command)
+            folder = job_output_folder(tool, command)
             with JOBS_LOCK:
-                JOBS[job.id] = job
+                # Jobs in one folder overwrite each other's image, metadata and thumbnail,
+                # so only one may run there at a time.
+                busy = next((other for other in JOBS.values() if other.status in {"starting", "running"}
+                             and folder is not None and job_output_folder(other.tool, other.command) == folder), None)
+                if busy is None:
+                    job = Job(uuid.uuid4().hex[:12], tool, command, options)
+                    JOBS[job.id] = job
+            if busy is not None:
+                shown = folder.relative_to(ROOT) if folder.is_relative_to(ROOT) else folder
+                return self.send_json({"error": f"Job {busy.id} is still writing to {shown}; wait for it to "
+                                                f"finish or choose another save directory"}, HTTPStatus.CONFLICT)
             threading.Thread(target=run_job, args=(job,), daemon=True).start()
             return self.send_json(job.as_dict(), HTTPStatus.ACCEPTED)
         if parsed.path == "/api/preview":
@@ -626,6 +794,12 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, RuntimeError) as error:
                 return self.send_json({"error": str(error)}, HTTPStatus.BAD_GATEWAY)
             return self.send_json(preview)
+        if parsed.path == "/api/footprint":
+            try:
+                area = render_footprint(body.get("options", {}), body.get("tool", "image"))
+            except (AttributeError, ValueError) as error:
+                return self.send_json({"error": str(error)}, HTTPStatus.BAD_REQUEST)
+            return self.send_json({"bbox": list(area.bbox)})
         if parsed.path.startswith("/api/jobs/") and parsed.path.endswith("/stop"):
             job_id = parsed.path.split("/")[3]
             with JOBS_LOCK:

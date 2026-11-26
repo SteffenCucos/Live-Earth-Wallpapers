@@ -177,13 +177,22 @@ MP4 streams frames, while GIF keeps all animation frames in memory.
 Each frame requests only that UTC day's observations, with no rolling lookback
 or substitution from future dates. Days with no observation are transparent and
 carry the preceding cumulative frame forward. The initial frame can be empty.
+Because Process API requests are charged even when they return no imagery, a
+Catalog API search first lists the days with a scene over the region that passes
+`--max-cloud-cover`; days (or `--increment` periods) without one are not
+requested. Already-downloaded days are always reused, and a fully cached run
+skips the search.
 The default `--max-cloud-cover 100` includes cloudy observations; use e.g. `20`
 to exclude source tiles above 20% cloud cover. This is a tile-level filter,
 not a pixel cloud mask. Clouds in an accepted observation replace older pixels.
 Sentinel-2 uses the wallpaper RGB display gain of 2.5.
 
 Sentinel-2 defaults to two download workers, sharing a cached OAuth token that
-refreshes as needed. `--workers` overrides concurrency. `--retries` limits
+refreshes as needed. `--workers` overrides concurrency. Within each image, up to
+four 2500-pixel tiles download at once; `--tile-workers` changes that (also on the
+wallpaper command). CDSE limits processing units per minute (300 on the free tier,
+about twelve full tiles), so requests that hit the limit wait for the server's
+`Retry-After` instead of failing, and extra workers mainly help on larger quotas. `--retries` limits
 attempts per image tile (including invalid PNG responses). Failed days can be
 retried on a later run; authentication errors stop the run. The manifest records
 the source, region, size, cloud filter, rendering and daily request parameters,
@@ -209,7 +218,13 @@ number of requested days. Override this with `--workers 4`, or use `--workers 1`
 for serial downloads. Daily images are saved to disk as they finish; cumulative
 frames are always built in chronological order.
 
-Use `--format mp4` for video instead of GIF, and `--fps 4` to display four days per
+Use `--increment week` or `--increment month` to step frames from `--start` by a
+week or a calendar month instead of a day (months keep the start day, clamped to
+shorter months). Each frame then adds its whole period: Sentinel-2 requests one
+least-cloudy mosaic per period, while Sentinel-3 downloads every day and saves a
+frame at the end of each period. The final period stops at `--end`.
+
+Use `--format mp4` for video instead of GIF, and `--fps 4` to display four frames per
 second. The default is GIF at two days per second and 960 x 540 pixels.
 `--width` and `--height` set output resolution. MP4 dimensions must be even.
 For long ranges, MP4 encoding processes one saved frame at a time; GIF encoding
@@ -357,7 +372,7 @@ available zoom and resized once before saving. Sentinel sources keep their
 existing regional resolution controls.
 ### Full-disk satellite timelapses
 
-The local GUI and `full_disk_timelapse.py` support GOES-18, GOES-19, Himawari, and Meteosat-9 archived full-disk frames. Choose an inclusive UTC start/end date and a frame interval of `15m`, `1h`, `3h`, `6h`, `12h`, or `24h`. The downloader selects the nearest available archived frame for each requested slot and caches frames under the output directory.
+The local GUI and `full_disk_timelapse.py` support GOES-18, GOES-19, Himawari, and Meteosat-9 archived full-disk frames. Choose an inclusive UTC start/end date and a frame interval of `15m`, `1h`, `3h`, `6h`, `12h`, or `24h`. The downloader selects the nearest available archived frame for each requested slot and caches frames under the output directory. Frames download in parallel by default with two frame workers, and each frame downloads up to eight tiles concurrently. Use `--workers` and `--tile-workers` to tune those limits (minimum 1); at most their product number of tile requests can be in flight. The GUI exposes both settings.
 
 For example:
 
@@ -365,7 +380,72 @@ For example:
 .\.venv\Scripts\python.exe .\full_disk_timelapse.py --source goes-18 --start 2026-09-01 --end 2026-09-02 --interval 1h --color-mode geocolor --downsample 2 --format mp4 --output timelapse_goes18
 ```
 
-`--downsample` accepts `1`, `2`, `4`, `8`, `16`, or `32`. Meteosat-11 is listed in the image controls, but its current archive endpoint may not have historical full-disk frames available.
+`--downsample` accepts `1`, `2`, `4`, `8`, `16`, or `32`. Add `--workers 4 --tile-workers 4` to the example command for up to 16 simultaneous tile requests across frames. Meteosat-11 is listed in the image controls, but its current archive endpoint may not have historical full-disk frames available.
+
+### SkyView: stars and nebulae
+
+`-s skyview` makes images of the night sky from NASA's
+[SkyView](https://skyview.gsfc.nasa.gov) service; no account is needed.
+`--target` is the centre: an object name such as `M31`, or `RA,Dec` in degrees
+(default `M42`, the Orion Nebula). `--fov` is the full image width in degrees
+(default 2, at most 60). `-m` picks the colour composite:
+
+| `-m` | Light | Survey | Pixel |
+|---|---|---|---:|
+| `wise` (default) | Infrared | NASA's WISE satellite; whole sky | 1.375" |
+| `galex` | Ultraviolet | NASA's GALEX satellite; most of the sky away from the Milky Way | 1.5" |
+| `dss2` | Visible | Digitized Sky Survey photographic plates, from the ground; whole sky | 1" |
+
+```bash
+python3 changeBackground.py -s skyview -m dss2 --target M31 --fov 3
+```
+
+The output size follows the field of view at the survey's own pixel size, so
+each image pixel is one survey pixel: `--fov 2` with `wise` gives 5236 x 2945.
+Images are 16:9 unless `--aspect-ratio` or a `-w`/`-he` pair sets the shape. The
+largest size tested with SkyView is 10800 x 6075 (66 megapixels, a 3-degree DSS2
+field); larger fields cover the same number of pixels more coarsely, and the log
+says so.
+
+Each band takes from seconds to about three minutes at the largest size. SkyView often answers a busy moment
+with "no data", so each band is retried up to six times with growing pauses, and
+an image can take several minutes. Saturated cores, such as Orion's in infrared,
+show as white. DSS2 is a mosaic of photographic plates, and where two meet the
+sky background can change colour. Check each survey's acknowledgement before
+publishing an image.
+
+In the local GUI, choosing **SkyView (stars)** swaps the world map for a sky map
+(Aladin Lite, with ESA's copy of the survey maps). Type a target or drag the sky:
+the box shows exactly what the image will cover, and the target becomes the
+box's centre. GALEX is framed on the visible-light map, as there is no
+ultraviolet map that loads in a browser.
+
+### Preview a print on a wall
+
+`room_preview.py` shows a render as a framed print hanging above a sofa, drawn
+to scale at a print resolution of 100-1200 DPI. The print size is the image's
+pixels divided by the DPI, so a 24000 x 13500 render is 80 x 45 in
+(203 x 114 cm) at 300 DPI and half that at 600 DPI. For scale, an average man
+(175 cm) and woman (162 cm) stand beside the sofa, facing the wall, at exactly
+the print's scale. Prints too large for an ordinary wall widen the view rather than
+being shrunk.
+
+```powershell
+.\.venv\Scripts\python.exe .\room_preview.py --dpi 300 --dpi 600 --frame oak gui_outputs\image\levant\backgroundImage.png
+```
+
+Each `--dpi` writes one preview, such as `backgroundImage_room_300dpi.jpg`,
+beside the image (or into `--output-dir`), and prints the size it would print
+at. `--frame` is `black`, `white`, `oak`, or `walnut`; `--mat` (default 2.5in)
+and `--frame-width` (default 1.25in) take `in`, `cm`, or `mm`, and `--mat 0`
+removes the mat. `--width` sets the preview's width in pixels (default 3000).
+Previews saved under `gui_outputs` appear in the local GUI's gallery.
+
+In the local GUI, **Preview on wall** on any image draws the same room in the
+browser, redrawing as you drag a 100-1200 DPI slider; **Download** saves the
+current view. The first preview of a render waits while the server makes a
+3000-pixel copy, saved beside it as `*.wallart.jpg` (hidden from the gallery),
+so later previews open at once.
 
 ### Local GUI
 
@@ -382,4 +462,7 @@ selected source and omit incompatible options (for example, Sentinel-2 cloud
 controls are not sent to Sentinel-3). Jobs run as the existing Python scripts,
 so the GUI receives the same stdout/stderr messages, retries,
 and errors through a live event stream. Output paths are restricted to the
-project folder; Sentinel credentials continue to come from `.env`.
+project folder; Sentinel credentials continue to come from `.env`. Successful
+image jobs write a `backgroundImage.png.json` sidecar containing the submitted
+settings and command; use **Load settings** beside an artifact to restore those
+settings in the image form.

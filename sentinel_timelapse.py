@@ -1,6 +1,7 @@
 """Build cumulative Sentinel-2 or Sentinel-3 coverage frames and a GIF or MP4 animation."""
 
 import argparse
+import calendar
 from concurrent.futures import ThreadPoolExecutor
 import datetime as dt
 from io import BytesIO
@@ -19,8 +20,9 @@ from PIL import Image, ImageDraw
 import requests
 
 from cities import CITY_COORDS
-from sentinel import bounding_box
+from sentinel impor bounding_box
 import sentinel2
+from utils import output_label, progress_add_total, progress_advance, progress_plan
 
 ENDPOINT = "https://view.eumetsat.int/geoserver/wms"
 LAYER = "copernicus:daily_sentinel3ab_olci_l1_rgb_fulres"
@@ -52,11 +54,15 @@ def parse_args(argv=None):
     parser.add_argument("--end", required=True, type=dt.date.fromisoformat, help="Last UTC day, YYYY-MM-DD (inclusive)")
     parser.add_argument("--width", type=int)
     parser.add_argument("--height", type=int)
-    parser.add_argument("--fps", type=float, default=2, help="Days per second (default: 2)")
+    parser.add_argument("--increment", choices=("day", "week", "month"), default="day",
+                        help="Frame step from --start; each frame adds that whole period's imagery (default: day)")
+    parser.add_argument("--fps", type=float, default=2, help="Frames per second (default: 2)")
     parser.add_argument(
         "--workers", type=int,
         help="Concurrent downloads (default: 2 for Sentinel-2; CPU cores minus one for Sentinel-3)",
     )
+    parser.add_argument("--tile-workers", type=int,
+                        help="Sentinel-2 concurrent tile downloads per frame (default: 4)")
     parser.add_argument("--retries", type=int, choices=range(1, 4), default=3,
                         help="Maximum download attempts per day (1-3, default: 3)")
     parser.add_argument("--format", choices=("gif", "mp4"), default="gif")
@@ -78,6 +84,8 @@ def parse_args(argv=None):
         parser.error("--retries must be at least 1")
     if args.workers < 1:
         parser.error("--workers must be at least 1")
+    if args.tile_workers is not None and (args.source != "sentinel-2" or args.tile_workers < 1):
+        parser.error("--tile-workers must be at least 1 and requires --source sentinel-2")
     if args.start > args.end:
         parser.error("--start must be on or before --end")
     if args.end >= dt.datetime.now(dt.timezone.utc).date():
@@ -107,8 +115,6 @@ def parse_args(argv=None):
         args.span_km = args.span_km if args.span_km is not None else 300
     if args.width < 32 or args.height < 32:
         parser.error("Output dimensions must be at least 32; adjust span or dimensions")
-    if args.source == "sentinel-2" and (args.width > 16384 or args.height > 16384):
-        parser.error("Sentinel-2 output dimensions must not exceed 16384")
     if args.format == "mp4" and (args.width % 2 or args.height % 2):
         parser.error("MP4 requires even width and height; adjust span/aspect ratio or use --format gif")
     if args.coords is not None and args.source != "sentinel-2":
@@ -129,11 +135,43 @@ def parse_args(argv=None):
     return args
 
 
-def request_params(args, day):
+def add_months(day, months):
+    month_index = day.month - 1 + months
+    year, month = day.year + month_index // 12, month_index % 12 + 1
+    return dt.date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def increment_periods(start, end, increment):
+    """Return inclusive (first, last) UTC days for each frame, stepping from start."""
+    periods = []
+    first = start
+    while first <= end:
+        # Step from start each time so month ends do not drift (Jan 31, Feb 28, Mar 31).
+        step = len(periods) + 1
+        if increment == "month":
+            following = add_months(start, step)
+        else:
+            following = start + dt.timedelta(days=step * (7 if increment == "week" else 1))
+        periods.append((first, min(following - dt.timedelta(days=1), end)))
+        first = following
+    return periods
+
+
+def period_key(first, last):
+    return str(first) if first == last else f"{first}_{last}"
+
+
+def period_label(first, last):
+    return f"{first} UTC" if first == last else f"{first} to {last} UTC"
+
+
+def request_params(args, day, last=None):
     if args.source == "sentinel-2":
         return {"bbox": list(args.bbox), "size": [args.width, args.height],
-                "interval": {"from": f"{day}T00:00:00.000Z", "to": f"{day}T23:59:59.999Z"},
+                "interval": {"from": f"{day}T00:00:00.000Z", "to": f"{last or day}T23:59:59.999Z"},
                 "max_cloud_cover": args.max_cloud_cover}
+    # Sentinel-3 requests are always single days: the WMS answers a multi-day
+    # TIME range with only its first day's granule.
     west, south, east, north = args.bbox
     return {
         "SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap",
@@ -217,9 +255,12 @@ def _download_wms_tile(session, params, size, attempts=3):
 def download_day(session, params, size, attempts=3):
     """Download and stitch a Sentinel-3 day, splitting requests above 3000 px."""
     tiles = list(_tile_request_params(params, size))
+    progress_add_total(len(tiles))
     if len(tiles) == 1:
         tile_params, _position, tile_size = tiles[0]
-        return _download_wms_tile(session, tile_params, tile_size, attempts)
+        result = _download_wms_tile(session, tile_params, tile_size, attempts)
+        progress_advance()
+        return result
 
     stitched = Image.new("RGBA", size, (0, 0, 0, 0))
     first_url = None
@@ -235,15 +276,17 @@ def download_day(session, params, size, attempts=3):
                 first_url = url
             stitched.paste(image, position, image)
             image.close()
+            progress_advance()
     except Exception:
         stitched.close()
         raise
     return stitched, first_url
 
 
-def download_to_file(args, day, daily_dir, force=False):
-    path = daily_dir / f"{day}.png"
-    params = request_params(args, day)
+def download_to_file(args, day, daily_dir, force=False, last=None):
+    name = period_key(day, last or day)
+    path = daily_dir / f"{name}.png"
+    params = request_params(args, day, last)
     if path.is_file() and not force:
         try:
             with Image.open(path) as cached:
@@ -254,20 +297,22 @@ def download_to_file(args, day, daily_dir, force=False):
                     raise ValueError("Wrong format or dimensions")
                 empty = cached.convert("RGBA").getchannel("A").getbbox() is None
             url = request_url(args, day)
-            print(f"Skipping {day} UTC: daily PNG already saved", flush=True)
+            print(f"Skipping {name} UTC: daily PNG already saved", flush=True)
+            progress_advance(getattr(args, "_tiles_per_day", 1))
             return path, url, empty
         except (OSError, ValueError, SyntaxError):
-            print(f"Retrying {day} UTC: cached PNG is invalid", flush=True)
+            print(f"Retrying {name} UTC: cached PNG is invalid", flush=True)
     if args.source == "sentinel-2":
         try:
             daily = sentinel2.fetch_rgba(
                 params["bbox"], tuple(params["size"]), params["interval"],
                 params["max_cloud_cover"], attempts=args.retries, provider=args._token_provider,
+                workers=args.tile_workers,
             )
         except sentinel2.AuthenticationError:
             raise
         except RuntimeError as error:
-            raise DownloadError(f"Sentinel-2 download failed for {day} UTC: {error}") from error
+            raise DownloadError(f"Sentinel-2 download failed for {name} UTC: {error}") from error
         url = request_url(args, day)
     else:
         # Each task owns its session; requests.Session is not shared between threads.
@@ -282,7 +327,7 @@ def download_to_file(args, day, daily_dir, force=False):
         empty = daily.getchannel("A").getbbox() is None
     finally:
         daily.close()
-    print(f"Downloaded {day} UTC", flush=True)
+    print(f"Downloaded {name} UTC", flush=True)
     # Keep decoded images out of queued results, especially for long 4K runs.
     return path, url, empty
 
@@ -298,10 +343,12 @@ def animation_frame(path, label):
     return frame
 
 
-def encode_animation(paths, days, output, fps, format):
+def encode_animation(paths, labels, output, fps, format):
     if format == "gif":
-        frames = [animation_frame(path, str(day) + " UTC").quantize(colors=256)
-                  for path, day in zip(paths, days)]
+        frames = []
+        for path, label in zip(paths, labels):
+            frames.append(animation_frame(path, label).quantize(colors=256))
+            progress_advance()
         try:
             frames[0].save(output, save_all=True, append_images=frames[1:],
                            duration=round(1000 / fps), loop=0, disposal=2, optimize=False)
@@ -315,10 +362,11 @@ def encode_animation(paths, days, output, fps, format):
         try:
             if not writer.isOpened():
                 raise RuntimeError("MP4 encoder unavailable; PNG frames are saved. Try --format gif.")
-            for path, day in zip(paths, days):
-                frame = animation_frame(path, str(day) + " UTC")
+            for path, label in zip(paths, labels):
+                frame = animation_frame(path, label)
                 writer.write(cv2.cvtColor(np.asarray(frame), cv2.COLOR_RGB2BGR))
                 frame.close()
+                progress_advance()
         finally:
             writer.release()
 
@@ -389,56 +437,93 @@ def generate(args):
     frames_dir = args.output / "frames"
     daily_dir.mkdir(parents=True, exist_ok=True)
     frames_dir.mkdir(exist_ok=True)
-    count = (args.end - args.start).days + 1
-    days = [args.start + dt.timedelta(days=i) for i in range(count)]
+    periods = increment_periods(args.start, args.end, args.increment)
+    if args.source == "sentinel-2":
+        # Each frame is one least-cloudy mosaic of its whole period.
+        windows = periods
+    else:
+        # The WMS cannot mosaic a TIME range, so every day is downloaded and
+        # composited; a frame is saved on each period's last day.
+        windows = [(first + dt.timedelta(days=i),) * 2
+                   for first, last in periods for i in range((last - first).days + 1)]
+    period_by_last = {last: (first, last) for first, last in periods}
+    count = len(windows)
+    requested = [True] * count
+    saved = [(daily_dir / f"{period_key(first, last)}.png").is_file() for first, last in windows]
+    if args.source == "sentinel-2" and not all(saved):
+        # Process requests are charged in full even when no scene exists, so
+        # ask the catalog first. Windows downloaded by earlier runs are still read.
+        scene_dates = sentinel2.acquisition_dates(
+            args.bbox, args.start, args.end, args.max_cloud_cover, args._token_provider)
+        has_scene = [any(first <= date <= last for date in scene_dates) for first, last in windows]
+        requested = [scene or is_saved for scene, is_saved in zip(has_scene, saved)]
+        print(f"Catalog: {sum(has_scene)} of {count} time windows have a Sentinel-2 scene with "
+              f"cloud cover <= {args.max_cloud_cover:g}%; the rest are skipped unless already downloaded",
+              flush=True)
+    tile_size = sentinel2.TILE_SIZE if args.source == "sentinel-2" else 3000
+    args._tiles_per_day = math.ceil(args.width / tile_size) * math.ceil(args.height / tile_size)
+    # Each download is its tiles; each period adds one encoded frame.
+    progress_plan(sum(requested) * args._tiles_per_day + len(periods))
     cumulative = Image.new("RGBA", (args.width, args.height), (0, 0, 0, 0))
     paths = []
-    previous_days = {entry["date"]: entry for entry in previous.get("days", [])}
+    labels = []
+    previous_days = {period_key(entry["date"], entry.get("end", entry["date"])): entry
+                     for entry in previous.get("days", [])}
     rebuild_remaining = previous.get("start") != str(args.start)
     newest_daily_mtime = 0
     frame_key = hashlib.sha256(json.dumps({**identity, "start": str(args.start)}, sort_keys=True).encode()).hexdigest()
-    manifest = {**identity, "fps": args.fps,
+    manifest = {**identity, "fps": args.fps, "increment": args.increment, "format": args.format,
+                "output": output_label(args.output),
                 "start": str(args.start), "end": str(args.end), "days": []}
-    workers = min(args.workers, count)
+    workers = max(1, min(args.workers, sum(requested)))
     manifest["workers"] = workers
     # Persist the request identity before any downloads, even if day one fails.
     write_manifest(manifest_path, manifest)
-    print(f"Checking/downloading {count} days with {workers} workers", flush=True)
+    print(f"Checking/downloading {sum(requested)} time windows for {len(periods)} frames "
+          f"with {workers} workers", flush=True)
     executor = ThreadPoolExecutor(max_workers=workers)
     try:
-        futures = [executor.submit(download_to_file, args, day, daily_dir) for day in days]
+        futures = [executor.submit(download_to_file, args, day, daily_dir, last=last) if wanted else None
+                   for (day, last), wanted in zip(windows, requested)]
         # Futures may finish in any order; consume strictly oldest to newest.
-        for index, (day, future) in enumerate(zip(days, futures), 1):
+        for index, ((day, last), future) in enumerate(zip(windows, futures), 1):
+            name = period_key(day, last)
             day_error = None
             decoded = None
             daily_digest = "unavailable"
-            url = request_url(args, day)
-            try:
-                daily_path, url, empty = future.result()
-                for read_attempt in range(2):
-                    try:
-                        with Image.open(daily_path) as daily:
-                            decoded = daily.convert("RGBA")
-                        break
-                    except (OSError, SyntaxError, ValueError) as error:
-                        if read_attempt == 1:
-                            raise DownloadError(f"Cannot read daily PNG for {day} UTC at {daily_path}: {error}") from error
-                        print(f"Retrying {day} UTC: saved PNG could not be read ({error})", flush=True)
-                        daily_path, url, empty = download_to_file(args, day, daily_dir, force=True)
-                daily_digest = file_digest(daily_path)
-                newest_daily_mtime = max(newest_daily_mtime, daily_path.stat().st_mtime_ns)
-            except DownloadError as error:
-                day_error = str(error)
-                empty = None
-                print(f"Skipping unavailable day {day} UTC: {error}", flush=True)
-                # Keep a frame for this date, but never cache a fake daily PNG.
-                # Missing downloads can be retried on a later invocation.
-            path = frames_dir / f"{day}.png"
-            status = "skipped" if day_error else "available"
-            frame_key = hashlib.sha256(f"{frame_key}|{day}|{daily_digest}".encode()).hexdigest()
-            prior = previous_days.get(str(day), {})
+            if future is None:
+                # No catalog scene: nothing was requested, so the frame carries forward.
+                url, empty = None, True
+            else:
+                url = request_url(args, day)
+                try:
+                    daily_path, url, empty = future.result()
+                    for read_attempt in range(2):
+                        try:
+                            with Image.open(daily_path) as daily:
+                                decoded = daily.convert("RGBA")
+                            break
+                        except (OSError, SyntaxError, ValueError) as error:
+                            if read_attempt == 1:
+                                raise DownloadError(f"Cannot read daily PNG for {name} UTC at {daily_path}: {error}") from error
+                            print(f"Retrying {name} UTC: saved PNG could not be read ({error})", flush=True)
+                            daily_path, url, empty = download_to_file(args, day, daily_dir, force=True, last=last)
+                    daily_digest = file_digest(daily_path)
+                    newest_daily_mtime = max(newest_daily_mtime, daily_path.stat().st_mtime_ns)
+                except DownloadError as error:
+                    day_error = str(error)
+                    empty = None
+                    print(f"Skipping unavailable {name} UTC: {error}", flush=True)
+                    # Keep a frame for this date, but never cache a fake daily PNG.
+                    # Missing downloads can be retried on a later invocation.
+            # Only a period's last window saves a frame; earlier days fold into it.
+            period = period_by_last.get(last)
+            path = frames_dir / f"{period_key(*period)}.png" if period else None
+            status = "no-scene" if future is None else "skipped" if day_error else "available"
+            frame_key = hashlib.sha256(f"{frame_key}|{name}|{daily_digest}".encode()).hexdigest()
+            prior = previous_days.get(name, {})
             reusable = False
-            if not rebuild_remaining and path.is_file():
+            if path is not None and not rebuild_remaining and path.is_file():
                 if "frame_key" in prior:
                     reusable = prior["frame_key"] == frame_key
                 elif prior:
@@ -451,27 +536,31 @@ def generate(args):
                         cached_frame = load_frame(path, cumulative.size)
                         cumulative.close()
                         cumulative = cached_frame
-                        print(f"[{index}/{count}] Skipping frame {day} UTC: already saved", flush=True)
+                        print(f"[{index}/{count}] Skipping frame {period_label(*period)}: already saved", flush=True)
                     except (OSError, SyntaxError, ValueError) as error:
-                        print(f"Rebuilding frame {day} UTC: {error}", flush=True)
+                        print(f"Rebuilding frame {period_label(*period)}: {error}", flush=True)
                         reusable = False
                 if not reusable:
-                    rebuild_remaining = True
-                    print(f"[{index}/{count}] Compositing {day} UTC", flush=True)
+                    print(f"[{index}/{count}] Compositing {name} UTC", flush=True)
                     if decoded is not None:
                         updated = Image.alpha_composite(cumulative, decoded)
                         cumulative.close()
                         cumulative = updated
-                    save_frame(cumulative, path)
+                    if path is not None:
+                        rebuild_remaining = True
+                        save_frame(cumulative, path)
             finally:
                 if decoded is not None:
                     decoded.close()
-            paths.append(path)
+            if path is not None:
+                paths.append(path)
+                labels.append(period_label(*period))
             manifest["days"].append({"date": str(day), "url": url, "empty": empty,
-                                     "status": "skipped" if day_error else "available",
-                                     "error": day_error, "frame_key": frame_key})
-            if args.source == "sentinel-2":
-                manifest["days"][-1]["request"] = request_params(args, day)
+                                     "status": status, "error": day_error, "frame_key": frame_key})
+            if last != day:
+                manifest["days"][-1]["end"] = str(last)
+            if args.source == "sentinel-2" and future is not None:
+                manifest["days"][-1]["request"] = request_params(args, day, last)
             write_manifest(manifest_path, manifest)
             if empty:
                 print("  No coverage: carrying the previous frame forward", flush=True)
@@ -480,10 +569,11 @@ def generate(args):
         executor.shutdown(wait=True, cancel_futures=True)
     output = args.output / f"coverage.{args.format}"
     print(f"Encoding {output}", flush=True)
-    encode_animation(paths, days, output, args.fps, args.format)
+    encode_animation(paths, labels, output, args.fps, args.format)
     skipped = sum(entry["status"] == "skipped" for entry in manifest["days"])
     print(f"Saved {len(paths)} cumulative frames and {output}; "
-          f"{len(paths) - skipped} daily images available, {skipped} days skipped")
+          f"{sum(requested) - skipped} downloads available, {skipped} skipped, "
+          f"{count - sum(requested)} without a catalog scene")
     return output
 
 

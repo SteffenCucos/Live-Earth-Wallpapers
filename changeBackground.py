@@ -13,6 +13,7 @@ from full_disks import FULL_DISK_PROFILES, build_url, get_image
 from nasa_sdo import get_sdo_image
 from sentinel import fetch_image
 from sentinel2 import fetch_image as fetch_sentinel2_image
+from skyview import COMPOSITES, fetch_image as fetch_skyview_image
 from utils import make_border, set_background
 
 sources = [
@@ -25,6 +26,7 @@ sources = [
     "sentinel-2",
     "sentinel-3",
     "sdo",
+    "skyview",
 ]
 random_sources = [
     "goes-18",
@@ -79,7 +81,7 @@ def parseArgs():
         "--source",
         type=str,
         choices=sources,
-        help="Select satellite; sentinel is Sentinel-3, sentinel-2 is 10 m true-colour imagery, sdo is the Sun.",
+        help="Select satellite; sentinel is Sentinel-3, sentinel-2 is 10 m true-colour imagery, sdo is the Sun, skyview is stars and nebulae.",
     )
     parser.add_argument(
         "-m",
@@ -93,8 +95,10 @@ def parseArgs():
             "0304",
             "0304pfss",
             "HMIIC",
+            *COMPOSITES,
         ],
-        help="Select a color composite. geocolor and natural_color for goes, meteosat and himawari. The rest is only for SDO",
+        help="Select a color composite. geocolor and natural_color for goes, meteosat and himawari; "
+             "wise (infrared), galex (ultraviolet) and dss2 (visible light) for skyview. The rest is only for SDO",
     )
     parser.add_argument(
         "-o",
@@ -170,6 +174,12 @@ def parseArgs():
                         help="Sentinel-2 inclusive search window in days (1-366; default 30).")
     parser.add_argument("--max-cloud-cover", type=float, default=20,
                         help="Sentinel-2 maximum scene cloud percentage (0-100; default 20).")
+    parser.add_argument("--tile-workers", type=int,
+                        help="Sentinel-2 concurrent tile downloads (default 4).")
+    parser.add_argument("--target",
+                        help="SkyView centre: an object name such as M42, or RA,Dec in degrees (default M42).")
+    parser.add_argument("--fov", type=float,
+                        help="SkyView full image width in degrees (default 2); output size follows the survey's resolution.")
 
     args = parser.parse_args()
     args.zoom_was_explicit = args.zoomLevel is not None
@@ -220,9 +230,30 @@ def parseArgs():
                 args.width, args.height = dimensions
         except ValueError as error:
             parser.error(str(error))
-    elif (args.span_km is not None or args.aspect_ratio is not None
-          or args.lookback_days != 30 or args.max_cloud_cover != 20):
-        parser.error("--span-km, --aspect-ratio, --lookback-days and --max-cloud-cover require --source sentinel-2")
+    elif (args.span_km is not None or (args.aspect_ratio is not None and args.source != "skyview")
+          or args.lookback_days != 30 or args.max_cloud_cover != 20 or args.tile_workers is not None):
+        parser.error("--span-km, --lookback-days, --max-cloud-cover and --tile-workers require --source "
+                     "sentinel-2, and --aspect-ratio requires sentinel-2 or skyview")
+    if args.source == "skyview":
+        from skyview import DEFAULT_FOV, DEFAULT_TARGET, request_size
+
+        if args.colorMode not in (None, *COMPOSITES):
+            parser.error(f"--colorMode for skyview must be one of {', '.join(COMPOSITES)}")
+        args.target = DEFAULT_TARGET if args.target is None else args.target.strip()
+        if not args.target:
+            parser.error("--target needs an object name or RA,Dec")
+        args.fov = DEFAULT_FOV if args.fov is None else args.fov
+        try:
+            # The field of view sets the size, so the final wallpaper resize keeps every pixel.
+            args.width, args.height = request_size(args)
+        except ValueError as error:
+            parser.error(str(error))
+    elif args.target is not None or args.fov is not None:
+        parser.error("--target and --fov require --source skyview")
+    elif args.colorMode in COMPOSITES:
+        parser.error(f"--colorMode {args.colorMode} requires --source skyview")
+    if args.tile_workers is not None and args.tile_workers < 1:
+        parser.error("--tile-workers must be at least 1")
     if args.date is not None and args.source != "sentinel-2":
         if args.source not in ("sentinel", "sentinel-3"):
             parser.error("--date requires --source sentinel-2 or sentinel-3")
@@ -243,7 +274,7 @@ if __name__ == "__main__":
         args.directory = os.path.dirname(os.path.realpath(__file__))
     if (
         args.width is not None or args.height is not None
-    ) and args.source not in ("sentinel", "sentinel-3", "sentinel-2") and not args.zoom_was_explicit:
+    ) and args.source not in ("sentinel", "sentinel-3", "sentinel-2", "skyview") and not args.zoom_was_explicit:
         smaller = min([args.width if args.width is not None else sys.maxsize, args.height if args.height is not None else sys.maxsize])
 
         for i in range(0, len(sizes)):
@@ -267,6 +298,12 @@ if __name__ == "__main__":
             bg = fetch_sentinel2_image(args)
         except (ValueError, RuntimeError) as error:
             sys.exit(f"Sentinel-2: {error}")
+
+    elif args.source == "skyview":
+        try:
+            bg = fetch_skyview_image(args)
+        except (ValueError, RuntimeError) as error:
+            sys.exit(f"SkyView: {error}")
 
     else:
         base_url = build_url(args)

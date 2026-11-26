@@ -3,6 +3,7 @@ import io
 import math
 import runpy
 import tempfile
+import threading
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
@@ -137,7 +138,7 @@ class Sentinel2Tests(unittest.TestCase):
         session.post.side_effect = replies
         with patch.dict("os.environ", {"CDSE_CLIENT_ID": "test-id", "CDSE_CLIENT_SECRET": "test-secret"}), \
                 patch.object(sentinel2.requests, "Session", return_value=session), \
-                patch.object(sentinel2, "TILE_SIZE", 3):
+                patch.object(sentinel2, "TILE_SIZE", 3), patch.object(sentinel2, "TILE_WORKERS", 1):
             image = sentinel2.fetch_image(args(width=5, height=4, span_km=0.05))
         self.assertEqual(image.size, (5, 4))
         for xy, colour in zip([(0, 0), (4, 0), (0, 3), (4, 3)], colours):
@@ -165,6 +166,58 @@ class Sentinel2Tests(unittest.TestCase):
                     self.assertRaisesRegex(RuntimeError, message):
                 sentinel2.fetch_image(args(width=2, height=2, span_km=0.02))
 
+    def test_tiles_download_concurrently_and_land_in_place(self):
+        colours = {(3, 3): (200, 0, 0, 255), (2, 3): (0, 200, 0, 255),
+                   (3, 1): (0, 0, 200, 255), (2, 1): (200, 200, 0, 255)}
+        all_running = threading.Barrier(4)
+
+        def fetch_tile(payload, size, attempts, provider):
+            all_running.wait(timeout=5)  # Breaks unless all four tiles are in flight at once.
+            return Image.new("RGBA", size, colours[size])
+
+        with patch.object(sentinel2, "TILE_SIZE", 3), patch.object(sentinel2, "fetch_tile", side_effect=fetch_tile):
+            image = sentinel2.fetch_rgba([0, 0, 1, 1], (5, 4), {}, provider=Mock(), workers=4)
+        for xy, size in zip([(0, 0), (4, 0), (0, 3), (4, 3)], [(3, 3), (2, 3), (3, 1), (2, 1)]):
+            self.assertEqual(image.getpixel(xy), colours[size])
+        with patch.object(sentinel2, "TILE_SIZE", 3), \
+                patch.object(sentinel2, "fetch_tile", side_effect=RuntimeError("tile failed")), \
+                self.assertRaisesRegex(RuntimeError, "tile failed"):
+            sentinel2.fetch_rgba([0, 0, 1, 1], (5, 4), {}, provider=Mock(), workers=2)
+
+    def test_rate_limits_wait_for_retry_after_without_using_attempts(self):
+        limited = response(status=429)
+        limited.headers = {"Retry-After": "1500"}  # Sentinel Hub sends milliseconds.
+        unlabelled = response(status=429)
+        unlabelled.headers = {}
+        success = response()
+        session = Mock()
+        session.post.side_effect = [limited, unlabelled, success]
+        with patch.object(sentinel2.time, "sleep") as sleep, patch.object(sentinel2.random, "uniform", return_value=0):
+            self.assertIs(sentinel2.post(session, sentinel2.PROCESS_URL, attempts=1), success)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [1.5, 4])
+        session.post.side_effect = [limited, limited, limited]
+        with patch.object(sentinel2.time, "sleep"), patch.object(sentinel2, "RATE_LIMIT_WAITS", 2), \
+                self.assertRaisesRegex(RuntimeError, "HTTP 429"):
+            sentinel2.post(session, sentinel2.PROCESS_URL, attempts=1)
+        self.assertEqual(session.post.call_count, 6)
+
+    def test_span_output_is_capped_to_what_browsers_can_decode(self):
+        # 40000 x 22500 at native resolution, well past the cap.
+        request = args(width=None, height=None, span_km=400, aspect_ratio=16 / 9)
+        (west, south, east, north), (width, height) = sentinel2.request_region(request)
+        self.assertLessEqual(width * height, sentinel2.MAX_PIXELS)
+        self.assertAlmostEqual(width / height, 16 / 9, places=3)
+        with patch.object(sentinel2, "MAX_PIXELS", 10 ** 12):
+            uncapped_bbox, uncapped_size = sentinel2.request_region(request)
+        self.assertGreater(uncapped_size[0] * uncapped_size[1], sentinel2.MAX_PIXELS)
+        # Only the pixel density changes; the ground area stays the same.
+        for actual, expected in zip((west, south, east, north), uncapped_bbox):
+            self.assertAlmostEqual(actual, expected, places=4)
+        small = args(width=None, height=None, span_km=10, aspect_ratio=16 / 9)
+        with patch.object(sentinel2, "MAX_PIXELS", 10 ** 12):
+            self.assertEqual(sentinel2.request_region(small), sentinel2.request_region(args(
+                width=None, height=None, span_km=10, aspect_ratio=16 / 9)))
+
     def test_retry_and_auth_error(self):
         session = Mock()
         success = response()
@@ -177,9 +230,11 @@ class Sentinel2Tests(unittest.TestCase):
             sentinel2.post(session, sentinel2.TOKEN_URL)
 
     def test_cli_rejects_invalid_options(self):
-        with patch("sys.argv", ["changeBackground.py", "-s", "sentinel-2", "--span-km", "0"]), \
-                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            changeBackground.parseArgs()
+        for options in (["-s", "sentinel-2", "--span-km", "0"], ["-s", "sentinel-2", "--tile-workers", "0"],
+                        ["-s", "goes-18", "--tile-workers", "2"]):
+            with self.subTest(options=options), patch("sys.argv", ["changeBackground.py"] + options), \
+                    contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                changeBackground.parseArgs()
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ from multiprocessing.pool import ThreadPool as Pool
 
 from PIL import Image
 
-from utils import download
+from utils import download, progress_add_total, progress_advance
 
 satellite_data = {
     # (minute,second,MaxZoomLevel)
@@ -24,6 +24,7 @@ FULL_DISK_PROFILES = {
     "meteosat-9": {"native_width": 3712, "native_height": 3712, "resolution_km": 3.0, "max_zoom": 3},
     "meteosat-11": {"native_width": 3712, "native_height": 3712, "resolution_km": 3.0, "max_zoom": 3},
 }
+
 
 
 
@@ -80,6 +81,7 @@ def get_image(args, base_url):
             row_col_pairs.append([r, c])
 
     img_map = {}
+    progress_add_total(len(row_col_pairs))
 
     def download_func(row_col):
         r = row_col[0]
@@ -89,13 +91,15 @@ def get_image(args, base_url):
         img = download(url)
         # store the images in a dict so we don't have to care about the order they're downloaded in
         img_map[str(r) + ":" + str(c)] = img
+        progress_advance()
         return img
 
     import time
 
     start = time.time()
 
-    with Pool(len(row_col_pairs)) as pool:
+    worker_count = min(getattr(args, "tile_workers", len(row_col_pairs)), len(row_col_pairs))
+    with Pool(worker_count) as pool:
         pool.map(download_func, row_col_pairs)
         print("Stiching images...")
 
